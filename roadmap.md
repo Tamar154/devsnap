@@ -46,3 +46,29 @@ Decision for the MVP:
 - provisionally use `small.en` as the initial default because it performed better overall, but validate the choice with a larger set of longer utterances
 - load the model once and keep it in memory instead of reloading it for every recording
 - download or verify the model during setup so the first transcription does not unexpectedly incur download time
+
+## Step 4: Local note extraction experiment
+
+Explored local note extraction with Ollama in [experiments/note_extraction.py](experiments/note_extraction.py), testing four Qwen and Gemma models with two prompts and two developer transcripts. The purpose was to learn how a Python application could send prompts to a local model, request structured JSON, validate the response with Pydantic, and observe model-loading and generation time.
+
+All 16 responses passed schema validation, but some changed the meaning or assigned incorrect types and priorities. The experiment demonstrated that structured extraction works, while showing that valid JSON alone does not guarantee useful notes.
+
+Decision for the MVP: do not use a local LLM for note extraction.
+
+- Selecting a model reliably would require a larger labelled dataset and repeatable evaluation, adding work that would not directly advance the MVP.
+- Distributing an inference runtime and multi-gigabyte model, alongside hardware requirements, would complicate installation and demonstrations.
+
+The experiment was a useful technical investigation.
+
+#### Architecture shift
+
+DevSnap will use a hybrid approach:
+
+- Audio capture remains local.
+- Speech-to-text remains local using faster-whisper.
+- The first implementation uses the English small.en model.
+- DevSnap informs the user before downloading the speech-recognition model.
+- The model is downloaded once and cached locally.
+- Temporary audio is deleted after transcription.
+- The transcript text is sent to an external API for note extraction.
+- Extracted and validated notes are stored locally.
