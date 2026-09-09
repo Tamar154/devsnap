@@ -10,7 +10,7 @@ load_dotenv()
 
 api_key = os.environ.get("GROQ_API_KEY")
 
-if api_key is None:
+if not api_key:
     raise RuntimeError("GROQ_API_KEY is not set.")
 
 client = Groq(api_key=api_key)
@@ -35,7 +35,7 @@ chat_completion = client.chat.completions.create(
 
 response = chat_completion.choices[0].message.content
 
-if response is None:
+if not response:
     raise ValueError("The model returned an empty response.")
 
 validated_response = NotesResponse.model_validate_json(response)
