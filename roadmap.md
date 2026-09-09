@@ -72,3 +72,48 @@ DevSnap will use a hybrid approach:
 - Temporary audio is deleted after transcription.
 - The transcript text is sent to an external API for note extraction.
 - Extracted and validated notes are stored locally.
+
+## Step 5: Groq note extraction experiment
+
+Implemented cloud-based note extraction with Groq in [experiments/groq_note_extraction.py](experiments/groq_note_extraction.py), using the prompt and transcript in [experiments/note_extraction_inputs.py](experiments/note_extraction_inputs.py) and the Pydantic schema in [experiments/note.py](experiments/note.py).
+
+The experiment:
+
+- loads `GROQ_API_KEY` from the environment, with `.env` support for development
+- sends the transcript to Groq's `openai/gpt-oss-20b` model
+- requests a strict JSON response derived from `NotesResponse.model_json_schema()`
+- validates the returned JSON with Pydantic before printing it
+- fails explicitly when the API key is missing, the response is empty, or the response does not match the schema
+
+This completed the initial integration check and demonstrated the intended request-and-validation path. Broader evaluation of extraction quality, latency, rate limits, provider outages, and retry behaviour remains future work.
+
+### Architecture
+
+DevSnap will use a hybrid approach:
+
+- Audio capture remains local.
+- Speech-to-text remains local using `faster-whisper`.
+- The first implementation uses the English `small.en` model.
+- DevSnap informs the user before downloading the speech-recognition model.
+- The model is downloaded once and cached locally.
+- Temporary audio is deleted after transcription.
+- The transcript text is sent to an external API for note extraction.
+- Extracted and validated notes are stored locally.
+
+The initial cloud provider will be Groq. Users will create their own Groq account and provide their own API key. This avoids distributing a shared application key and gives each user control over their account and usage allowance.
+
+Groq was selected over the Gemini free tier primarily because of data-handling considerations. Developer transcripts may contain source-code details, bugs, security concerns, filenames, and other confidential information. Groq states that inference data is not retained by default, subject to limited temporary logging, and offers a Zero Data Retention setting. Google states that data submitted through the unpaid Gemini API tier may be used to improve its products and may be reviewed by humans.
+
+Gemini remains a possible future provider, but supporting multiple providers is outside the initial MVP.
+
+### Privacy and failure requirements
+
+The application must clearly tell users:
+
+> Audio is processed locally and is not uploaded. The resulting transcript text is sent to Groq to create structured notes.
+
+A failed cloud request must not cause a spoken thought to be lost. If DevSnap is offline, the API key is invalid, the provider is unavailable, or a rate limit is reached, the transcript will be saved locally as unprocessed and can be retried later.
+
+### Decision
+
+Use `faster-whisper` with `small.en` for local speech-to-text and Groq for cloud-based structured note extraction. Keep both components behind small internal interfaces so that the speech model or cloud provider can be changed later without rewriting the rest of the application.
