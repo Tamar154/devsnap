@@ -183,22 +183,28 @@ source = { editable = "." }
 dependencies = [
     { name = "faster-whisper" },
     { name = "groq" },
-    { name = "numpy" },
-    { name = "ollama" },
     { name = "pydantic" },
-    { name = "python-dotenv" },
     { name = "sounddevice" },
+]
+
+[package.dev-dependencies]
+experiments = [
+    { name = "ollama" },
+    { name = "python-dotenv" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "faster-whisper", specifier = ">=1.2.1" },
     { name = "groq", specifier = ">=1.7.0" },
-    { name = "numpy", specifier = ">=2.5.2" },
-    { name = "ollama", specifier = ">=0.6.2" },
     { name = "pydantic", specifier = ">=2.13.5" },
-    { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "sounddevice", specifier = ">=0.5.6" },
+]
+
+[package.metadata.requires-dev]
+experiments = [
+    { name = "ollama", specifier = ">=0.6.2" },
+    { name = "python-dotenv", specifier = ">=1.2.3" },
 ]
 
 [[package]]

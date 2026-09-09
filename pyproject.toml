@@ -10,11 +10,14 @@ requires-python = ">=3.13"
 dependencies = [
     "faster-whisper>=1.2.1",
     "groq>=1.7.0",
-    "numpy>=2.5.2",
-    "ollama>=0.6.2",
     "pydantic>=2.13.5",
-    "python-dotenv>=1.2.3",
     "sounddevice>=0.5.6",
+]
+
+[dependency-groups]
+experiments = [
+    "ollama>=0.6.2",
+    "python-dotenv>=1.2.3",
 ]
 
 [project.scripts]
