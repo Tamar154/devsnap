@@ -62,16 +62,11 @@ The experiment was a useful technical investigation.
 
 #### Architecture shift
 
-DevSnap will use a hybrid approach:
+### Architecture shift
 
-- Audio capture remains local.
-- Speech-to-text remains local using faster-whisper.
-- The first implementation uses the English small.en model.
-- DevSnap informs the user before downloading the speech-recognition model.
-- The model is downloaded once and cached locally.
-- Temporary audio is deleted after transcription.
-- The transcript text is sent to an external API for note extraction.
-- Extracted and validated notes are stored locally.
+The local-LLM experiment showed that local note extraction was technically possible but impractical to distribute for this MVP. DevSnap therefore moved to a hybrid architecture: audio capture and transcription remain local, while transcript text is sent to a cloud API for structured note extraction.
+
+The selected cloud provider, model, privacy boundary, and failure behaviour are documented in Step 5.
 
 ## Step 5: Groq note extraction experiment
 
@@ -85,7 +80,27 @@ The experiment:
 - validates the returned JSON with Pydantic before printing it
 - fails explicitly when the API key is missing, the response is empty, or the response does not match the schema
 
+The model returned three valid notes corresponding to the three thoughts in the transcript: a high-priority bug, a medium-priority task, and a low-priority question.
+
 This completed the initial integration check and demonstrated the intended request-and-validation path. Broader evaluation of extraction quality, latency, rate limits, provider outages, and retry behaviour remains future work.
+
+### Model choice
+
+The experiment used `openai/gpt-oss-20b` as the initial Groq model. This was a practical MVP choice rather than a conclusion that it is the most accurate available model.
+
+The model was selected because:
+
+- Groq classifies it as a production model rather than a preview model that may be removed at short notice.
+- It supports strict structured output, allowing DevSnap to require responses that match its JSON Schema.
+- It is sufficient for the narrow task of separating short transcripts and classifying notes.
+- Groq currently lists it as faster and less expensive than `openai/gpt-oss-120b`.
+- The 120B alternative would add unnecessary cost without evidence that DevSnap needs its additional capability.
+- `qwen/qwen3.8-27b` also supports strict structured output, but Groq currently classifies it as a preview model and lists it as slower and more expensive.
+- Models without strict structured-output support would require additional handling for malformed or schema-incompatible responses.
+
+It was therefore chosen as the smallest practical production option that met DevSnap's strict structured-output requirements. No broad model-quality benchmark was performed because that would require a representative labelled dataset and would not directly advance the MVP.
+
+The model identifier remains an implementation detail rather than a permanent product decision. It can be changed if Groq changes its supported models, pricing, or limits, or if real DevSnap usage reveals quality problems.
 
 ### Architecture
 
@@ -97,14 +112,12 @@ DevSnap will use a hybrid approach:
 - DevSnap informs the user before downloading the speech-recognition model.
 - The model is downloaded once and cached locally.
 - Temporary audio is deleted after transcription.
-- The transcript text is sent to an external API for note extraction.
+- Only transcript text is sent to Groq for note extraction.
 - Extracted and validated notes are stored locally.
 
-The initial cloud provider will be Groq. Users will create their own Groq account and provide their own API key. This avoids distributing a shared application key and gives each user control over their account and usage allowance.
+Users will create their own Groq account and provide their own API key. This avoids distributing a shared application key and gives each user control over their account and usage allowance.
 
 Groq was selected over the Gemini free tier primarily because of data-handling considerations. Developer transcripts may contain source-code details, bugs, security concerns, filenames, and other confidential information. Groq states that inference data is not retained by default, subject to limited temporary logging, and offers a Zero Data Retention setting. Google states that data submitted through the unpaid Gemini API tier may be used to improve its products and may be reviewed by humans.
-
-Gemini remains a possible future provider, but supporting multiple providers is outside the initial MVP.
 
 ### Privacy and failure requirements
 
@@ -116,4 +129,8 @@ A failed cloud request must not cause a spoken thought to be lost. If DevSnap is
 
 ### Decision
 
-Use `faster-whisper` with `small.en` for local speech-to-text and Groq for cloud-based structured note extraction. Keep both components behind small internal interfaces so that the speech model or cloud provider can be changed later without rewriting the rest of the application.
+Use `faster-whisper` with `small.en` for local speech-to-text and Groq for cloud-based structured note extraction.
+
+Keep transcription and note extraction behind small internal interfaces so that the speech model or cloud provider can be changed later without rewriting the rest of the application.
+
+The technical feasibility experiments are complete. The next stage is implementing the actual MVP.
