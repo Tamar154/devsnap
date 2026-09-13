@@ -1,0 +1,136 @@
+# DevSnap Roadmap
+
+## Step 1: Define the MVP
+
+Decided the initial product focus: a local-first tool for developers to capture spoken coding thoughts, turn them into notes, and keep the workflow uninterrupted.
+
+See the MVP definition in [docs/devsnap-mvp.md](docs/devsnap-mvp.md).
+
+## Step 2: Audio capture experiment
+
+Tested the core recording behavior in [experiments/audio_capture.py](experiments/audio_capture.py).
+
+What was done:
+
+- captured audio from the default microphone
+- kept it in memory
+- played it back to confirm the recording worked
+- printed sample rate, shape, duration, and dtype
+
+## Step 3: Local transcription experiment
+
+Compared `base.en` and `small.en` with [experiments/transcribe_microphone.py](experiments/transcribe_microphone.py) using six developer-oriented utterances. Both models ran locally on the CPU with `int8` compute. The first five recordings were five seconds each, while the sixth was 15 seconds; within each test, both models transcribed the same 16 kHz mono recording.
+
+Phrases used for testing:
+
+1. “Check the bug in the main folder.”
+2. “The refresh token is not invalidated after logout.”
+3. “What happens when the user ID is null?”
+4. “We should add a timeout to the HTTP request.”
+5. “The cache may return stale data after an update.”
+6. “There seems to be a bug in the login handler because it crashes when the token is missing. We should add a test for an expired token. I’m also wondering whether refresh tokens should be stored in the database.”
+
+Results:
+
+| Model      | Meaning preserved |  Average model load | 5-second transcription average | 15-second transcription |
+| ---------- | ----------------: | ------------------: | -----------------------------: | ----------------------: |
+| `base.en`  | 4 of 6 utterances |        1.54 seconds |                   0.60 seconds |            0.94 seconds |
+| `small.en` | 5 of 6 utterances | 1.68 seconds cached |                   1.90 seconds |            2.51 seconds |
+
+In the five short-phrase tests, `base.en` misheard "logout" as "a low load" and "stale data" as "still that," while `small.en` preserved the wording of all five phrases.
+
+The longer utterance produced a different tradeoff. `base.en` preserved the meaning but inserted "the" before "refresh tokens." `small.en` changed "add a test" to "edit test," which changes the requested action. The result suggests that model quality should be judged by the significance of errors, not only by the number of exact transcripts.
+
+Decision for the MVP:
+
+- provisionally use `small.en` as the initial default because it performed better overall, but validate the choice with a larger set of longer utterances
+- load the model once and keep it in memory instead of reloading it for every recording
+- download or verify the model during setup so the first transcription does not unexpectedly incur download time
+
+## Step 4: Local note extraction experiment
+
+Explored local note extraction with Ollama in [experiments/note_extraction.py](experiments/note_extraction.py), testing four Qwen and Gemma models with two prompts and two developer transcripts. The purpose was to learn how a Python application could send prompts to a local model, request structured JSON, validate the response with Pydantic, and observe model-loading and generation time.
+
+All 16 responses passed schema validation, but some changed the meaning or assigned incorrect types and priorities. The experiment demonstrated that structured extraction works, while showing that valid JSON alone does not guarantee useful notes.
+
+Decision for the MVP: do not use a local LLM for note extraction.
+
+- Selecting a model reliably would require a larger labelled dataset and repeatable evaluation, adding work that would not directly advance the MVP.
+- Distributing an inference runtime and multi-gigabyte model, alongside hardware requirements, would complicate installation and demonstrations.
+
+The experiment was a useful technical investigation.
+
+#### Architecture shift
+
+### Architecture shift
+
+The local-LLM experiment showed that local note extraction was technically possible but impractical to distribute for this MVP. DevSnap therefore moved to a hybrid architecture: audio capture and transcription remain local, while transcript text is sent to a cloud API for structured note extraction.
+
+The selected cloud provider, model, privacy boundary, and failure behaviour are documented in Step 5.
+
+## Step 5: Groq note extraction experiment
+
+Implemented cloud-based note extraction with Groq in [experiments/groq_note_extraction.py](experiments/groq_note_extraction.py), using the prompt and transcript in [experiments/note_extraction_inputs.py](experiments/note_extraction_inputs.py) and the Pydantic schema in [experiments/note.py](experiments/note.py).
+
+The experiment:
+
+- loads `GROQ_API_KEY` from the environment, with `.env` support for development
+- sends the transcript to Groq's `openai/gpt-oss-20b` model
+- requests a strict JSON response derived from `NotesResponse.model_json_schema()`
+- validates the returned JSON with Pydantic before printing it
+- fails explicitly when the API key is missing, the response is empty, or the response does not match the schema
+
+The model returned three valid notes corresponding to the three thoughts in the transcript: a high-priority bug, a medium-priority task, and a low-priority question.
+
+This completed the initial integration check and demonstrated the intended request-and-validation path. Broader evaluation of extraction quality, latency, rate limits, provider outages, and retry behaviour remains future work.
+
+### Model choice
+
+The experiment used `openai/gpt-oss-20b` as the initial Groq model. This was a practical MVP choice rather than a conclusion that it is the most accurate available model.
+
+The model was selected because:
+
+- Groq classifies it as a production model rather than a preview model that may be removed at short notice.
+- It supports strict structured output, allowing DevSnap to require responses that match its JSON Schema.
+- It is sufficient for the narrow task of separating short transcripts and classifying notes.
+- Groq currently lists it as faster and less expensive than `openai/gpt-oss-120b`.
+- The 120B alternative would add unnecessary cost without evidence that DevSnap needs its additional capability.
+- `qwen/qwen3.8-27b` also supports strict structured output, but Groq currently classifies it as a preview model and lists it as slower and more expensive.
+- Models without strict structured-output support would require additional handling for malformed or schema-incompatible responses.
+
+It was therefore chosen as the smallest practical production option that met DevSnap's strict structured-output requirements. No broad model-quality benchmark was performed because that would require a representative labelled dataset and would not directly advance the MVP.
+
+The model identifier remains an implementation detail rather than a permanent product decision. It can be changed if Groq changes its supported models, pricing, or limits, or if real DevSnap usage reveals quality problems.
+
+### Architecture
+
+DevSnap will use a hybrid approach:
+
+- Audio capture remains local.
+- Speech-to-text remains local using `faster-whisper`.
+- The first implementation uses the English `small.en` model.
+- DevSnap informs the user before downloading the speech-recognition model.
+- The model is downloaded once and cached locally.
+- Temporary audio is deleted after transcription.
+- Only transcript text is sent to Groq for note extraction.
+- Extracted and validated notes are stored locally.
+
+Users will create their own Groq account and provide their own API key. This avoids distributing a shared application key and gives each user control over their account and usage allowance.
+
+Groq was selected over the Gemini free tier primarily because of data-handling considerations. Developer transcripts may contain source-code details, bugs, security concerns, filenames, and other confidential information. Groq states that inference data is not retained by default, subject to limited temporary logging, and offers a Zero Data Retention setting. Google states that data submitted through the unpaid Gemini API tier may be used to improve its products and may be reviewed by humans.
+
+### Privacy and failure requirements
+
+The application must clearly tell users:
+
+> Audio is processed locally and is not uploaded. The resulting transcript text is sent to Groq to create structured notes.
+
+A failed cloud request must not cause a spoken thought to be lost. If DevSnap is offline, the API key is invalid, the provider is unavailable, or a rate limit is reached, the transcript will be saved locally as unprocessed and can be retried later.
+
+### Decision
+
+Use `faster-whisper` with `small.en` for local speech-to-text and Groq for cloud-based structured note extraction.
+
+Keep transcription and note extraction behind small internal interfaces so that the speech model or cloud provider can be changed later without rewriting the rest of the application.
+
+The technical feasibility experiments are complete. The next stage is implementing the actual MVP.
