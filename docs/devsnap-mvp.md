@@ -71,6 +71,6 @@ DevSnap helps developers capture thoughts while coding without stopping to type 
 
 ## Done when
 
-The MVP is complete when a user can work in VS Code, hold a shortcut, speak one or more programming thoughts, release it, continue coding immediately, and later find structured and editable notes under the intended project.
+The MVP is complete when a user can work in their preferred IDE or code editor, hold a shortcut, speak one or more programming thoughts, release it, continue coding immediately, and later find structured and editable notes under the intended project.
 
 Audio must never leave the device or be retained after transcription. Users must be clearly informed that transcript text is sent to Groq. If Groq processing fails, the transcript must remain available locally for retry instead of being silently lost.
