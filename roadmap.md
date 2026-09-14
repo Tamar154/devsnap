@@ -134,3 +134,42 @@ Use `faster-whisper` with `small.en` for local speech-to-text and Groq for cloud
 Keep transcription and note extraction behind small internal interfaces so that the speech model or cloud provider can be changed later without rewriting the rest of the application.
 
 The technical feasibility experiments are complete. The next stage is implementing the actual MVP.
+
+## Step 6: Global hold-to-record shortcut experiment
+
+Tested the global shortcut behavior with `pynput` in [experiments/global_hotkey.py](experiments/global_hotkey.py).
+
+The experiment:
+
+- listens for keyboard events while another application has focus
+- tracks currently pressed keys using a set
+- starts the logical recording state when Left Ctrl, Left Alt, and Space are held together
+- stops the logical recording state when any required key is released
+- prevents Windows keyboard auto-repeat from producing repeated start events
+- stops the listener when Escape is released
+
+The initial test showed that Windows produces repeated press events while Space remains held. Tracking the pressed keys and maintaining a separate `combination_is_held` state reduced these events to one logical start and one logical stop.
+
+The shortcut worked while other applications had focus and across the tested keyboard layouts. The experiment intentionally uses the left Ctrl and left Alt keys. Right-side modifier support is not required for the initial implementation.
+
+A second experiment in [experiments/hotkey_ui.py](experiments/hotkey_ui.py) verified that the global listener can operate alongside a PySide6 application.
+
+The PySide6 experiment:
+
+- displays a small status window
+- changes the status from `Ready` to `Recording` when the shortcut is held
+- returns the status to `Ready` when the shortcut is released
+- uses a Qt signal to pass status changes from the keyboard-listener thread to the PySide6 UI
+- stops the keyboard listener when the application exits
+
+### Shortcut conflicts
+
+`pynput` listens for global keyboard events but does not reserve the shortcut through Windows. It therefore cannot detect every conflict with another application. No conflict was observed in the applications used during the experiment, but this does not guarantee that the shortcut is unused everywhere.
+
+DevSnap will use Left Ctrl + Left Alt + Space as the default and allow the user to select another shortcut if a conflict occurs.
+
+### Decision for the MVP
+
+Use `pynput` for global hold-to-record shortcut detection and PySide6 signals to notify the UI of press and release transitions.
+
+The feasibility experiments are now complete. The next stage is defining the application architecture, data model, state transitions, and implementation order.
