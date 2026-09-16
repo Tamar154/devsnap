@@ -1,22 +1,33 @@
 import sys
 
-from devsnap.hotkey import HotKeyListener
-
 from PySide6.QtWidgets import QApplication, QWidget, QLabel, QPlainTextEdit, QVBoxLayout
+
+from devsnap.audio_recorder import AudioRecorder
+from devsnap.controller import AppState, ApplicationController
+from devsnap.hotkey import HotKeyListener
 
 
 def main() -> None:
     app = QApplication(sys.argv)
+
+    recorder = AudioRecorder()
+    controller = ApplicationController(audio_recorder=recorder)
 
     window = QWidget()
     window.setWindowTitle("DevSnap")
 
     status_label = QLabel("🟢 Ready")
 
-    # Connect the hotkey listener
+    def update_status(state: AppState) -> None:
+        if state is AppState.READY:
+            status_label.setText("🟢 Ready")
+        elif state is AppState.RECORDING:
+            status_label.setText("🔴 Recording")
+
     hotkey = HotKeyListener()
-    hotkey.pressed.connect(lambda: status_label.setText("🔴 Recording"))
-    hotkey.released.connect(lambda: status_label.setText("🟢 Ready"))
+    hotkey.pressed.connect(controller.handle_hotkey_pressed)
+    hotkey.released.connect(controller.handle_hotkey_released)
+    controller.state_changed.connect(update_status)
 
     transcript_box = QPlainTextEdit()
     transcript_box.setReadOnly(True)
@@ -27,6 +38,7 @@ def main() -> None:
     layout.addWidget(transcript_box)
 
     app.aboutToQuit.connect(hotkey.stop)
+    app.aboutToQuit.connect(recorder.close)
     hotkey.start()
 
     window.resize(500, 300)
