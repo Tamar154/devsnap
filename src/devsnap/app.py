@@ -1,46 +1,64 @@
 import sys
 
-from PySide6.QtWidgets import QApplication, QWidget, QLabel, QPlainTextEdit, QVBoxLayout
+from PySide6.QtCore import QThread
+from PySide6.QtWidgets import QApplication
 
 from devsnap.audio_recorder import AudioRecorder
-from devsnap.controller import AppState, ApplicationController
+from devsnap.controller import ApplicationController
 from devsnap.hotkey import HotKeyListener
+from devsnap.main_window import MainWindow
+from devsnap.transcriber import Transcriber
+from devsnap.transcription_worker import TranscriptionWorker
+
+
+class DevSnapApplication:
+    def __init__(self, argv: list[str]) -> None:
+        self.qt_app = QApplication(argv)
+        self.window = MainWindow()
+
+        self.recorder = AudioRecorder()
+        self.controller = ApplicationController(self.recorder)
+        self.hotkey = HotKeyListener()
+
+        self.transcription_thread = QThread()
+        self.transcription_worker = TranscriptionWorker(Transcriber())
+        self.transcription_worker.moveToThread(self.transcription_thread)
+
+        self._connect_signals()
+
+    def _connect_signals(self) -> None:
+        self.hotkey.pressed.connect(self.controller.handle_hotkey_pressed)
+        self.hotkey.released.connect(self.controller.handle_hotkey_released)
+
+        self.controller.transcription_requested.connect(
+            self.transcription_worker.transcribe
+        )
+        self.transcription_worker.completed.connect(
+            self.controller.handle_transcription_completed
+        )
+        self.transcription_worker.failed.connect(
+            self.controller.handle_transcription_failed
+        )
+
+        self.controller.state_changed.connect(self.window.show_state)
+        self.controller.transcript_ready.connect(self.window.show_transcript)
+        self.controller.error_occurred.connect(self.window.show_error)
+
+        self.qt_app.aboutToQuit.connect(self._shutdown)
+
+    def run(self) -> int:
+        self.transcription_thread.start()
+        self.hotkey.start()
+        self.window.show()
+        return self.qt_app.exec()
+
+    def _shutdown(self) -> None:
+        self.hotkey.stop()
+        self.recorder.close()
+        self.transcription_thread.quit()
+        self.transcription_thread.wait()
 
 
 def main() -> None:
-    app = QApplication(sys.argv)
-
-    recorder = AudioRecorder()
-    controller = ApplicationController(audio_recorder=recorder)
-
-    window = QWidget()
-    window.setWindowTitle("DevSnap")
-
-    status_label = QLabel("🟢 Ready")
-
-    def update_status(state: AppState) -> None:
-        if state is AppState.READY:
-            status_label.setText("🟢 Ready")
-        elif state is AppState.RECORDING:
-            status_label.setText("🔴 Recording")
-
-    hotkey = HotKeyListener()
-    hotkey.pressed.connect(controller.handle_hotkey_pressed)
-    hotkey.released.connect(controller.handle_hotkey_released)
-    controller.state_changed.connect(update_status)
-
-    transcript_box = QPlainTextEdit()
-    transcript_box.setReadOnly(True)
-    transcript_box.setPlaceholderText("Transcript will appear here")
-
-    layout = QVBoxLayout(window)
-    layout.addWidget(status_label)
-    layout.addWidget(transcript_box)
-
-    app.aboutToQuit.connect(hotkey.stop)
-    app.aboutToQuit.connect(recorder.close)
-    hotkey.start()
-
-    window.resize(500, 300)
-    window.show()
-    sys.exit(app.exec())
+    application = DevSnapApplication(sys.argv)
+    sys.exit(application.run())
