@@ -44,13 +44,17 @@ class DevSnapApplication:
         self.controller.transcript_ready.connect(self.window.show_transcript)
         self.controller.error_occurred.connect(self.window.show_error)
 
-        self.qt_app.aboutToQuit.connect(self._shutdown)
+        # self.qt_app.aboutToQuit.connect(self._shutdown)
 
     def run(self) -> int:
         self.transcription_thread.start()
         self.hotkey.start()
         self.window.show()
-        return self.qt_app.exec()
+
+        try:
+            return self.qt_app.exec()
+        finally:
+            self._shutdown()
 
     def _shutdown(self) -> None:
         self.hotkey.stop()
@@ -61,4 +65,10 @@ class DevSnapApplication:
 
 def main() -> None:
     application = DevSnapApplication(sys.argv)
-    sys.exit(application.run())
+
+    try:
+        exit_code = application.run()
+    except KeyboardInterrupt:
+        exit_code = 130
+
+    sys.exit(exit_code)
