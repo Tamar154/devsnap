@@ -62,8 +62,6 @@ The experiment was a useful technical investigation.
 
 #### Architecture shift
 
-### Architecture shift
-
 The local-LLM experiment showed that local note extraction was technically possible but impractical to distribute for this MVP. DevSnap therefore moved to a hybrid architecture: audio capture and transcription remain local, while transcript text is sent to a cloud API for structured note extraction.
 
 The selected cloud provider, model, privacy boundary, and failure behaviour are documented in Step 5.
@@ -173,3 +171,20 @@ DevSnap will use Left Ctrl + Left Alt + Space as the default and allow the user 
 Use `pynput` for global hold-to-record shortcut detection and PySide6 signals to notify the UI of press and release transitions.
 
 The feasibility experiments are now complete. The next stage is defining the application architecture, data model, state transitions, and implementation order.
+
+## Step 7: Recording and transcription application flow
+
+Implemented the first end-to-end DevSnap application flow.
+
+The application now:
+
+- listens for the global Left Ctrl + Left Alt + Space shortcut
+- records microphone audio while the shortcut is held
+- rejects empty recordings and recordings shorter than 0.5 seconds
+- transcribes valid audio locally using `faster-whisper` with `small.en`
+- performs transcription on a worker thread so the UI remains responsive
+- displays ready, recording, and transcribing states
+- displays the completed transcript or a transcription error
+- releases the hotkey, microphone, and worker-thread resources during shutdown
+
+The application uses an `ApplicationController` to own workflow state and coordinate the recorder, transcription worker, and UI. The Whisper model is loaded on the first valid transcription and then kept in memory for reuse.
