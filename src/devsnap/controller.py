@@ -1,0 +1,81 @@
+from enum import Enum, auto
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from devsnap.audio_recorder import AudioRecorder, SAMPLE_RATE
+
+MIN_RECORDING_DURATION_SECONDS = 0.5
+
+
+class AppState(Enum):
+    READY = auto()
+    RECORDING = auto()
+    TRANSCRIBING = auto()
+
+
+class ApplicationController(QObject):
+    state_changed = Signal(object)
+    transcription_requested = Signal(object)  # carries the waveform to the worker
+    transcript_ready = Signal(str)  # carries completed text to the UI
+    error_occurred = Signal(str)  # carries an error message to the UI
+
+    def __init__(self, audio_recorder: AudioRecorder) -> None:
+        super().__init__()
+
+        self._recorder = audio_recorder
+        self._state = AppState.READY
+
+    @Slot()
+    def handle_hotkey_pressed(self) -> None:
+        if self._state is not AppState.READY:
+            return
+
+        self._recorder.start()
+        self._change_emit_state(AppState.RECORDING)
+
+    @Slot()
+    def handle_hotkey_released(self) -> None:
+        if self._state is not AppState.RECORDING:
+            return
+
+        waveform = self._recorder.stop()
+
+        # Empty waveform
+        if waveform.size == 0:
+            self._change_emit_state(AppState.READY)
+            self.error_occurred.emit("No audio was captured")
+            return
+
+        # Waveform's duration is too short
+        duration_seconds = waveform.size / SAMPLE_RATE
+        if duration_seconds < MIN_RECORDING_DURATION_SECONDS:
+            self._change_emit_state(AppState.READY)
+            self.error_occurred.emit("Audio was too short.")
+            return
+
+        self._change_emit_state(AppState.TRANSCRIBING)
+
+        self.transcription_requested.emit(waveform)
+
+    @Slot(str)
+    def handle_transcription_completed(self, transcript: str) -> None:
+        if self._state is not AppState.TRANSCRIBING:
+            return
+
+        self._change_emit_state(AppState.READY)
+        self.transcript_ready.emit(transcript)
+
+    @Slot(str)
+    def handle_transcription_failed(self, message: str) -> None:
+        if self._state is not AppState.TRANSCRIBING:
+            return
+
+        self._change_emit_state(AppState.READY)
+        self.error_occurred.emit(message)
+
+    def _change_emit_state(self, state: AppState) -> None:
+        """
+        Updates the current state and emits the change.
+        """
+        self._state = state
+        self.state_changed.emit(self._state)
