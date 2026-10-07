@@ -18,6 +18,9 @@ dependencies = [
 ]
 
 [dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
 experiments = [
     "ollama>=0.6.2",
     "pynput>=1.8.2",
