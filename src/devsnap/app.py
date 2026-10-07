@@ -4,7 +4,9 @@ from PySide6.QtCore import QThread
 from PySide6.QtWidgets import QApplication
 
 from devsnap.audio_recorder import AudioRecorder
-from devsnap.controller import ApplicationController
+from devsnap.controllers.capture_controller import (
+    CaptureController,
+)
 from devsnap.hotkey import HotKeyListener
 from devsnap.main_window import MainWindow
 from devsnap.transcriber import Transcriber
@@ -17,7 +19,7 @@ class DevSnapApplication:
         self.window = MainWindow()
 
         self.recorder = AudioRecorder()
-        self.controller = ApplicationController(self.recorder)
+        self.capture_controller = CaptureController(self.recorder)
         self.hotkey = HotKeyListener()
 
         self.transcription_thread = QThread()
@@ -27,24 +29,22 @@ class DevSnapApplication:
         self._connect_signals()
 
     def _connect_signals(self) -> None:
-        self.hotkey.pressed.connect(self.controller.handle_hotkey_pressed)
-        self.hotkey.released.connect(self.controller.handle_hotkey_released)
+        self.hotkey.pressed.connect(self.capture_controller.handle_hotkey_pressed)
+        self.hotkey.released.connect(self.capture_controller.handle_hotkey_released)
 
-        self.controller.transcription_requested.connect(
+        self.capture_controller.transcription_requested.connect(
             self.transcription_worker.transcribe
         )
         self.transcription_worker.completed.connect(
-            self.controller.handle_transcription_completed
+            self.capture_controller.handle_transcription_completed
         )
         self.transcription_worker.failed.connect(
-            self.controller.handle_transcription_failed
+            self.capture_controller.handle_transcription_failed
         )
 
-        self.controller.state_changed.connect(self.window.show_state)
-        self.controller.transcript_ready.connect(self.window.show_transcript)
-        self.controller.error_occurred.connect(self.window.show_error)
-
-        # self.qt_app.aboutToQuit.connect(self._shutdown)
+        self.capture_controller.state_changed.connect(self.window.show_state)
+        self.capture_controller.transcript_ready.connect(self.window.show_transcript)
+        self.capture_controller.error_occurred.connect(self.window.show_error)
 
     def run(self) -> int:
         self.transcription_thread.start()

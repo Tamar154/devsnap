@@ -13,7 +13,7 @@ class AppState(Enum):
     TRANSCRIBING = auto()
 
 
-class ApplicationController(QObject):
+class CaptureController(QObject):
     state_changed = Signal(object)
     transcription_requested = Signal(object)  # carries the waveform to the worker
     transcript_ready = Signal(str)  # carries completed text to the UI

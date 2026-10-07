@@ -1,8 +1,7 @@
 from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
-from devsnap.controller import AppState
-
+from devsnap.controllers.capture_controller import AppState
 
 STATUS_TEXT = {
     AppState.READY: "🟢 Ready",
