@@ -1,6 +1,7 @@
 import sys
+from pathlib import Path
 
-from PySide6.QtCore import QThread
+from PySide6.QtCore import QThread, QStandardPaths
 from PySide6.QtWidgets import QApplication
 
 from devsnap.audio_recorder import AudioRecorder
@@ -11,11 +12,30 @@ from devsnap.hotkey import HotKeyListener
 from devsnap.main_window import MainWindow
 from devsnap.transcriber import Transcriber
 from devsnap.transcription_worker import TranscriptionWorker
+from devsnap.database import Database
+from devsnap.controllers.project_controller import ProjectController
+from devsnap.repositories import ProjectRepository
 
 
 class DevSnapApplication:
     def __init__(self, argv: list[str]) -> None:
         self.qt_app = QApplication(argv)
+        self.qt_app.setApplicationName("DevSnap")
+        self.qt_app.setOrganizationName("DevSnap")
+
+        data_directory = Path(
+            QStandardPaths.writableLocation(
+                QStandardPaths.StandardLocation.AppLocalDataLocation
+            )
+        )
+
+        data_directory.mkdir(parents=True, exist_ok=True)
+
+        self.database = Database(str(data_directory / "devsnap.db"))
+
+        self.project_repository = ProjectRepository(self.database.connection)
+        self.project_controller = ProjectController(self.project_repository)
+
         self.window = MainWindow()
 
         self.recorder = AudioRecorder()
@@ -25,6 +45,18 @@ class DevSnapApplication:
         self.transcription_thread = QThread()
         self.transcription_worker = TranscriptionWorker(Transcriber())
         self.transcription_worker.moveToThread(self.transcription_thread)
+
+        self.window.project_creation_requested.connect(
+            self.project_controller.create_project
+        )
+        self.window.project_selection_requested.connect(
+            self.project_controller.select_project
+        )
+
+        self.project_controller.error_occurred.connect(self.window.show_project_error)
+        self.project_controller.active_project_changed.connect(
+            self.window.show_active_project
+        )
 
         self._connect_signals()
 
@@ -46,9 +78,13 @@ class DevSnapApplication:
         self.capture_controller.transcript_ready.connect(self.window.show_transcript)
         self.capture_controller.error_occurred.connect(self.window.show_error)
 
+        self.project_controller.projects_changed.connect(self.window.show_projects)
+
     def run(self) -> int:
         self.transcription_thread.start()
         self.hotkey.start()
+        self.project_controller.load_projects()
+
         self.window.show()
 
         try:
@@ -57,6 +93,7 @@ class DevSnapApplication:
             self._shutdown()
 
     def _shutdown(self) -> None:
+        self.database.close()
         self.hotkey.stop()
         self.recorder.close()
         self.transcription_thread.quit()

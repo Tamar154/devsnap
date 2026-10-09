@@ -2,7 +2,7 @@ import pytest
 
 
 from devsnap.database import Database
-from devsnap.repositories import ProjectRepository
+from devsnap.repositories import ProjectRepository, ProjectNameAlreadyExistsError
 
 
 @pytest.fixture
@@ -45,6 +45,13 @@ def test_create_strips_whitespaces(repository: ProjectRepository) -> None:
 def test_create_rejects_empty_name(repository: ProjectRepository) -> None:
     with pytest.raises(ValueError):
         repository.create("")
+
+
+def test_create_rejects_duplicate_name(repository: ProjectRepository) -> None:
+    repository.create("DevSnap")
+
+    with pytest.raises(ProjectNameAlreadyExistsError):
+        repository.create("devsnap")
 
 
 def test_list_all_empty_db(repository: ProjectRepository) -> None:

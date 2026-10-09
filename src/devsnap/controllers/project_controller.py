@@ -1,0 +1,53 @@
+from PySide6.QtCore import QObject, Signal, Slot
+
+from devsnap.entities import Project
+from devsnap.repositories import ProjectRepository, ProjectNameAlreadyExistsError
+
+
+class ProjectController(QObject):
+    projects_changed = Signal(object)
+    active_project_changed = Signal(object)
+    error_occurred = Signal(str)
+
+    def __init__(self, repository: ProjectRepository) -> None:
+        super().__init__()
+
+        self._repository = repository
+        self._active_project: Project | None = None
+
+    @Slot()
+    def load_projects(self) -> None:
+        projects = self._repository.list_all()
+        self.projects_changed.emit(projects)
+
+    @Slot(str)
+    def create_project(self, name: str) -> None:
+        try:
+            new_project = self._repository.create(name)
+        except (ValueError, ProjectNameAlreadyExistsError) as error:
+            self.error_occurred.emit(str(error))
+            return
+
+        self._active_project = new_project
+        self.load_projects()  # refresh the list
+        self.active_project_changed.emit(new_project)
+
+    @Slot(int)
+    def select_project(self, project_id: int) -> None:
+        project = self._repository.get(project_id)
+
+        if project is None:
+            self.error_occurred.emit("The selected project no longer exists")
+            self.load_projects()
+            return
+
+        self._active_project = project
+        self.active_project_changed.emit(project)
+
+    @Slot(int, str)
+    def rename_project(self, project_id: int, new_name: str) -> None:
+        pass
+
+    @Slot(int)
+    def delete_project(self, project_id: int) -> None:
+        pass

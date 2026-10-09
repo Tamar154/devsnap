@@ -3,6 +3,10 @@ import sqlite3
 from devsnap.entities import Project
 
 
+class ProjectNameAlreadyExistsError(Exception):
+    pass
+
+
 class ProjectRepository:
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
@@ -13,13 +17,19 @@ class ProjectRepository:
         if not project_name:
             raise ValueError("Project name should not be empty")
 
-        cursor = self._connection.execute(
-            """
-            INSERT INTO projects (name)
-            VALUES (?)
-            """,
-            (project_name,),
-        )
+        try:
+            cursor = self._connection.execute(
+                """
+                INSERT INTO projects (name)
+                VALUES (?)
+                """,
+                (project_name,),
+            )
+        except sqlite3.IntegrityError as error:
+            self._connection.rollback()
+            raise ProjectNameAlreadyExistsError(
+                "A project with that name already exists"
+            ) from error
 
         project_id = cursor.lastrowid
 
