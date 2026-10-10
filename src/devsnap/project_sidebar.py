@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QVBoxLayout,
     QWidget,
+    QMenu,
+    QToolButton,
 )
 
 from devsnap.entities import Project
@@ -16,6 +18,7 @@ from devsnap.entities import Project
 class ProjectSidebar(QWidget):
     project_creation_requested = Signal(str)
     project_selection_requested = Signal(int)
+    project_rename_requested = Signal(int, str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -54,14 +57,50 @@ class ProjectSidebar(QWidget):
         if project_id is not None:
             self.project_selection_requested.emit(project_id)
 
+    @Slot()
+    def _request_project_rename(self, project: Project) -> None:
+        name, accepted = QInputDialog.getText(
+            self, "Rename project", "Project name:", text=project.name
+        )
+
+        if accepted:
+            self.project_rename_requested.emit(project.id, name)
+
     @Slot(object)
     def show_projects(self, projects: list[Project]) -> None:
         self._project_list.clear()
 
         for project in projects:
-            item = QListWidgetItem(project.name)
+            item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, project.id)
             self._project_list.addItem(item)
+
+            row = QWidget()
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(8, 4, 8, 4)
+
+            name_label = QLabel(project.name)
+            name_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+            menu_button = QToolButton()
+            menu_button.setText("⋯")
+            menu_button.setAccessibleName(f"Actions for {project.name}")
+            menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+
+            menu = QMenu(menu_button)
+            rename_action = menu.addAction("Rename")
+            rename_action.triggered.connect(
+                lambda checked=False, selected_project=project: self._request_project_rename(
+                    selected_project
+                )
+            )
+            menu_button.setMenu(menu)
+
+            row_layout.addWidget(name_label, 1)
+            row_layout.addWidget(menu_button)
+
+            item.setSizeHint(row.sizeHint())
+            self._project_list.setItemWidget(item, row)
 
     @Slot(object)
     def show_active_project(self, project: Project | None) -> None:

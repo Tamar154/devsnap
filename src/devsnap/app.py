@@ -75,6 +75,7 @@ class DevSnapApplication:
         sidebar.project_selection_requested.connect(
             self.project_controller.select_project
         )
+        sidebar.project_rename_requested.connect(self.project_controller.rename_project)
 
         # Project updates: controller → sidebar
         self.project_controller.projects_changed.connect(sidebar.show_projects)

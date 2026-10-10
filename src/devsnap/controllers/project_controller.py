@@ -46,7 +46,21 @@ class ProjectController(QObject):
 
     @Slot(int, str)
     def rename_project(self, project_id: int, new_name: str) -> None:
-        pass
+        try:
+            renamed_project = self._repository.rename(project_id, new_name)
+        except (ValueError, ProjectNameAlreadyExistsError) as error:
+            self.error_occurred.emit(str(error))
+            return
+
+        if renamed_project is None:
+            self.error_occurred.emit("The project no longer exists")
+            return
+
+        if self._active_project is not None and self._active_project.id == project_id:
+            self._active_project = renamed_project
+
+        self.load_projects()
+        self.active_project_changed.emit(self._active_project)
 
     @Slot(int)
     def delete_project(self, project_id: int) -> None:

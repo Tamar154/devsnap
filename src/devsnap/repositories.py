@@ -76,14 +76,20 @@ class ProjectRepository:
         if not new_name:
             raise ValueError("Project name should not be empty")
 
-        cursor = self._connection.execute(
-            """
-            UPDATE projects
-            SET name = ?
-            WHERE id = ?
-            """,
-            (new_name, project_id),
-        )
+        try:
+            cursor = self._connection.execute(
+                """
+                UPDATE projects
+                SET name = ?
+                WHERE id = ?
+                """,
+                (new_name, project_id),
+            )
+        except sqlite3.IntegrityError as error:
+            self._connection.rollback()
+            raise ProjectNameAlreadyExistsError(
+                "A project with that name already exists"
+            ) from error
 
         self._connection.commit()
 
