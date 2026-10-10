@@ -188,3 +188,46 @@ The application now:
 - releases the hotkey, microphone, and worker-thread resources during shutdown
 
 The application uses an `ApplicationController` to own workflow state and coordinate the recorder, transcription worker, and UI. The Whisper model is loaded on the first valid transcription and then kept in memory for reuse.
+
+## Step 8: Project management and UI separation
+
+Implemented local project management with SQLite and a persistent project sidebar.
+
+The application now:
+
+- loads saved projects at startup in alphabetical order
+- creates projects and makes the newly created project active
+- selects existing projects and displays the active project's name
+- provides a per-project actions menu for rename and delete
+- requires the exact project name to be typed before deletion
+- rejects empty names and case-insensitive duplicate names
+- preserves project changes across application restarts
+
+The application starts without an active project. Renaming the active project updates its displayed name, while deleting it returns the application to no active project. Renaming or deleting another project preserves the current active project.
+
+### Architecture
+
+Renamed `ApplicationController` to `CaptureController` to make its recording and transcription responsibility explicit. Project management is coordinated separately by `ProjectController`.
+
+Responsibilities are divided as follows:
+
+- `ProjectSidebar` owns the project list, action menus, input dialogs, and deletion confirmation.
+- `MainWindow` arranges the sidebar and capture content, displays the active-project heading, and presents errors.
+- `ProjectController` coordinates project operations and owns the active-project state.
+- `ProjectRepository` handles project queries and persistence.
+- `Database` opens the SQLite connection and initializes the schema.
+- `app.py` creates the components and connects their signals.
+
+The UI emits user requests, the controller calls the repository, and controller signals update the UI. After a successful project mutation, the project list is refreshed before the active-project display is restored.
+
+Project data is stored in an application-specific local data directory rather than the repository or launch directory.
+
+### Error handling and tests
+
+The repository translates duplicate-name database errors into `ProjectNameAlreadyExistsError`. The controller reports expected input errors through its error signal, and the UI displays a warning.
+
+Added controller tests using an isolated in-memory SQLite database. The tests cover loading, creation, selection, rename, deletion, expected errors, active-project state transitions, and the order of list and active-project updates.
+
+### Next stage
+
+Connect the active project to the capture workflow and introduce local note persistence. Project management currently operates independently of recording and transcription.
