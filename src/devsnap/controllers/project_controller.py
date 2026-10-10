@@ -1,7 +1,10 @@
 from PySide6.QtCore import QObject, Signal, Slot
 
 from devsnap.entities import Project
-from devsnap.repositories import ProjectRepository, ProjectNameAlreadyExistsError
+from devsnap.repositories.project_repository import (
+    ProjectRepository,
+    ProjectNameAlreadyExistsError,
+)
 
 
 class ProjectController(QObject):

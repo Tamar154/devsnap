@@ -14,7 +14,7 @@ from devsnap.transcriber import Transcriber
 from devsnap.transcription_worker import TranscriptionWorker
 from devsnap.database import Database
 from devsnap.controllers.project_controller import ProjectController
-from devsnap.repositories import ProjectRepository
+from devsnap.repositories.project_repository import ProjectRepository
 
 
 class DevSnapApplication:
