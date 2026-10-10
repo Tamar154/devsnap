@@ -26,6 +26,9 @@ class ProjectSidebar(QWidget):
         super().__init__(parent)
 
         self._project_list = QListWidget()
+        self._project_list.setFocusPolicy(
+            Qt.FocusPolicy.NoFocus
+        )  # prevent arrow keys from changing selection
         self._add_project_button = QPushButton("+")
 
         header_layout = QHBoxLayout()
