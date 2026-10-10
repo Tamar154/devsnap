@@ -46,18 +46,6 @@ class DevSnapApplication:
         self.transcription_worker = TranscriptionWorker(Transcriber())
         self.transcription_worker.moveToThread(self.transcription_thread)
 
-        self.window.project_creation_requested.connect(
-            self.project_controller.create_project
-        )
-        self.window.project_selection_requested.connect(
-            self.project_controller.select_project
-        )
-
-        self.project_controller.error_occurred.connect(self.window.show_project_error)
-        self.project_controller.active_project_changed.connect(
-            self.window.show_active_project
-        )
-
         self._connect_signals()
 
     def _connect_signals(self) -> None:
@@ -78,7 +66,27 @@ class DevSnapApplication:
         self.capture_controller.transcript_ready.connect(self.window.show_transcript)
         self.capture_controller.error_occurred.connect(self.window.show_error)
 
-        self.project_controller.projects_changed.connect(self.window.show_projects)
+        sidebar = self.window.project_sidebar
+
+        # User requests: sidebar → controller
+        sidebar.project_creation_requested.connect(
+            self.project_controller.create_project
+        )
+        sidebar.project_selection_requested.connect(
+            self.project_controller.select_project
+        )
+
+        # Project updates: controller → sidebar
+        self.project_controller.projects_changed.connect(sidebar.show_projects)
+        self.project_controller.active_project_changed.connect(
+            sidebar.show_active_project
+        )
+
+        # Project updates: controller → main window
+        self.project_controller.active_project_changed.connect(
+            self.window.show_active_project
+        )
+        self.project_controller.error_occurred.connect(self.window.show_project_error)
 
     def run(self) -> int:
         self.transcription_thread.start()
