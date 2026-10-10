@@ -80,6 +80,11 @@ class DevSnapApplication:
             self.project_controller.delete_project
         )
 
+        # Project updated: project controller -> capture controller
+        self.project_controller.active_project_changed.connect(
+            self.capture_controller.set_active_project
+        )
+
         # Project updates: controller → sidebar
         self.project_controller.projects_changed.connect(sidebar.show_projects)
         self.project_controller.active_project_changed.connect(

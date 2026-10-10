@@ -3,6 +3,7 @@ from enum import Enum, auto
 from PySide6.QtCore import QObject, Signal, Slot
 
 from devsnap.audio_recorder import AudioRecorder, SAMPLE_RATE
+from devsnap.entities import Project
 
 MIN_RECORDING_DURATION_SECONDS = 0.5
 
@@ -22,12 +23,17 @@ class CaptureController(QObject):
     def __init__(self, audio_recorder: AudioRecorder) -> None:
         super().__init__()
 
+        self._active_project_id: int | None = None
         self._recorder = audio_recorder
         self._state = AppState.READY
 
     @Slot()
     def handle_hotkey_pressed(self) -> None:
         if self._state is not AppState.READY:
+            return
+
+        if self._active_project_id is None:
+            self.error_occurred.emit("Select a project before recording.")
             return
 
         self._recorder.start()
@@ -72,6 +78,10 @@ class CaptureController(QObject):
 
         self._change_emit_state(AppState.READY)
         self.error_occurred.emit(message)
+
+    @Slot(object)
+    def set_active_project(self, project: Project | None) -> None:
+        self._active_project_id = project.id if project is not None else None
 
     def _change_emit_state(self, state: AppState) -> None:
         """
