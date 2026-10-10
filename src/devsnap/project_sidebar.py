@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -19,6 +20,7 @@ class ProjectSidebar(QWidget):
     project_creation_requested = Signal(str)
     project_selection_requested = Signal(int)
     project_rename_requested = Signal(int, str)
+    project_deletion_requested = Signal(int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -57,7 +59,6 @@ class ProjectSidebar(QWidget):
         if project_id is not None:
             self.project_selection_requested.emit(project_id)
 
-    @Slot()
     def _request_project_rename(self, project: Project) -> None:
         name, accepted = QInputDialog.getText(
             self, "Rename project", "Project name:", text=project.name
@@ -65,6 +66,29 @@ class ProjectSidebar(QWidget):
 
         if accepted:
             self.project_rename_requested.emit(project.id, name)
+
+    def _request_project_deletion(self, project: Project) -> None:
+        confirmation, accepted = QInputDialog.getText(
+            self,
+            "Delete project",
+            (
+                f'Type "{project.name}" to permanently delete this project.\n'
+                "This cannot be undone."
+            ),
+        )
+
+        if not accepted:
+            return
+
+        if confirmation != project.name:
+            QMessageBox.warning(
+                self,
+                "Project not deleted",
+                "The name did not match. The project was not deleted.",
+            )
+            return
+
+        self.project_deletion_requested.emit(project.id)
 
     @Slot(object)
     def show_projects(self, projects: list[Project]) -> None:
@@ -94,6 +118,14 @@ class ProjectSidebar(QWidget):
                     selected_project
                 )
             )
+
+            delete_action = menu.addAction("Delete")
+            delete_action.triggered.connect(
+                lambda checked=False, selected_project=project: self._request_project_deletion(
+                    selected_project
+                )
+            )
+
             menu_button.setMenu(menu)
 
             row_layout.addWidget(name_label, 1)

@@ -64,4 +64,14 @@ class ProjectController(QObject):
 
     @Slot(int)
     def delete_project(self, project_id: int) -> None:
-        pass
+        deleted = self._repository.delete(project_id)
+
+        # Update active project if the deleted one was active
+        if self._active_project is not None and self._active_project.id == project_id:
+            self._active_project = None
+
+        self.load_projects()
+        self.active_project_changed.emit(self._active_project)
+
+        if not deleted:
+            self.error_occurred.emit("The project no longer exists")
