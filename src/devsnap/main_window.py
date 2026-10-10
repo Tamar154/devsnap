@@ -48,6 +48,7 @@ class MainWindow(QWidget):
     @Slot(object)
     def show_state(self, state: AppState) -> None:
         self._status_label.setText(STATUS_TEXT[state])
+        self.project_sidebar.setEnabled(state == AppState.READY)
 
     @Slot(str)
     def show_transcript(self, transcript: str) -> None:
