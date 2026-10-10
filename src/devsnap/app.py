@@ -1,23 +1,45 @@
 import sys
+from pathlib import Path
 
-from PySide6.QtCore import QThread
+from PySide6.QtCore import QThread, QStandardPaths
 from PySide6.QtWidgets import QApplication
 
 from devsnap.audio_recorder import AudioRecorder
-from devsnap.controller import ApplicationController
+from devsnap.controllers.capture_controller import (
+    CaptureController,
+)
 from devsnap.hotkey import HotKeyListener
 from devsnap.main_window import MainWindow
 from devsnap.transcriber import Transcriber
 from devsnap.transcription_worker import TranscriptionWorker
+from devsnap.database import Database
+from devsnap.controllers.project_controller import ProjectController
+from devsnap.repositories import ProjectRepository
 
 
 class DevSnapApplication:
     def __init__(self, argv: list[str]) -> None:
         self.qt_app = QApplication(argv)
+        self.qt_app.setApplicationName("DevSnap")
+        self.qt_app.setOrganizationName("DevSnap")
+
+        data_directory = Path(
+            QStandardPaths.writableLocation(
+                QStandardPaths.StandardLocation.AppLocalDataLocation
+            )
+        )
+
+        data_directory.mkdir(parents=True, exist_ok=True)
+
+        self.database = Database(str(data_directory / "devsnap.db"))
+
+        self.project_repository = ProjectRepository(self.database.connection)
+        self.project_controller = ProjectController(self.project_repository)
+
         self.window = MainWindow()
 
         self.recorder = AudioRecorder()
-        self.controller = ApplicationController(self.recorder)
+        self.capture_controller = CaptureController(self.recorder)
         self.hotkey = HotKeyListener()
 
         self.transcription_thread = QThread()
@@ -27,28 +49,54 @@ class DevSnapApplication:
         self._connect_signals()
 
     def _connect_signals(self) -> None:
-        self.hotkey.pressed.connect(self.controller.handle_hotkey_pressed)
-        self.hotkey.released.connect(self.controller.handle_hotkey_released)
+        self.hotkey.pressed.connect(self.capture_controller.handle_hotkey_pressed)
+        self.hotkey.released.connect(self.capture_controller.handle_hotkey_released)
 
-        self.controller.transcription_requested.connect(
+        self.capture_controller.transcription_requested.connect(
             self.transcription_worker.transcribe
         )
         self.transcription_worker.completed.connect(
-            self.controller.handle_transcription_completed
+            self.capture_controller.handle_transcription_completed
         )
         self.transcription_worker.failed.connect(
-            self.controller.handle_transcription_failed
+            self.capture_controller.handle_transcription_failed
         )
 
-        self.controller.state_changed.connect(self.window.show_state)
-        self.controller.transcript_ready.connect(self.window.show_transcript)
-        self.controller.error_occurred.connect(self.window.show_error)
+        self.capture_controller.state_changed.connect(self.window.show_state)
+        self.capture_controller.transcript_ready.connect(self.window.show_transcript)
+        self.capture_controller.error_occurred.connect(self.window.show_error)
 
-        # self.qt_app.aboutToQuit.connect(self._shutdown)
+        sidebar = self.window.project_sidebar
+
+        # User requests: sidebar → controller
+        sidebar.project_creation_requested.connect(
+            self.project_controller.create_project
+        )
+        sidebar.project_selection_requested.connect(
+            self.project_controller.select_project
+        )
+        sidebar.project_rename_requested.connect(self.project_controller.rename_project)
+        sidebar.project_deletion_requested.connect(
+            self.project_controller.delete_project
+        )
+
+        # Project updates: controller → sidebar
+        self.project_controller.projects_changed.connect(sidebar.show_projects)
+        self.project_controller.active_project_changed.connect(
+            sidebar.show_active_project
+        )
+
+        # Project updates: controller → main window
+        self.project_controller.active_project_changed.connect(
+            self.window.show_active_project
+        )
+        self.project_controller.error_occurred.connect(self.window.show_project_error)
 
     def run(self) -> int:
         self.transcription_thread.start()
         self.hotkey.start()
+        self.project_controller.load_projects()
+
         self.window.show()
 
         try:
@@ -57,6 +105,7 @@ class DevSnapApplication:
             self._shutdown()
 
     def _shutdown(self) -> None:
+        self.database.close()
         self.hotkey.stop()
         self.recorder.close()
         self.transcription_thread.quit()
