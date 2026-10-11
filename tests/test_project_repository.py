@@ -2,7 +2,10 @@ import pytest
 
 
 from devsnap.database import Database
-from devsnap.repositories import ProjectRepository, ProjectNameAlreadyExistsError
+from devsnap.repositories.project_repository import (
+    ProjectRepository,
+    ProjectNameAlreadyExistsError,
+)
 
 
 @pytest.fixture

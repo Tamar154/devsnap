@@ -1,3 +1,4 @@
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtCore import Slot
 from PySide6.QtWidgets import (
     QLabel,
@@ -7,6 +8,7 @@ from PySide6.QtWidgets import (
     QWidget,
     QMessageBox,
 )
+
 
 from devsnap.entities import Project
 from devsnap.controllers.capture_controller import AppState
@@ -23,6 +25,8 @@ class MainWindow(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+
+        self._capture_state = AppState.READY
 
         self.project_sidebar = ProjectSidebar(self)
 
@@ -47,7 +51,9 @@ class MainWindow(QWidget):
 
     @Slot(object)
     def show_state(self, state: AppState) -> None:
+        self._capture_state = state
         self._status_label.setText(STATUS_TEXT[state])
+        self.project_sidebar.setEnabled(state == AppState.READY)
 
     @Slot(str)
     def show_transcript(self, transcript: str) -> None:
@@ -66,3 +72,22 @@ class MainWindow(QWidget):
         self._active_project_label.setText(
             project.name if project is not None else "No project selected"
         )
+
+    @Slot(str)
+    def show_storage_error(self, message: str) -> None:
+        QMessageBox.warning(self, "Transcript not saved", message)
+
+    # Qt's method overridden
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._capture_state is not AppState.READY:
+            event.ignore()
+
+            QMessageBox.information(
+                self,
+                "Capture in progress",
+                "Please finish recording and wait for transcription "
+                "and saving to complete before closing DevSnap.",
+            )
+            return
+
+        super().closeEvent(event)
