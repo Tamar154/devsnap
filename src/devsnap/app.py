@@ -15,6 +15,7 @@ from devsnap.transcription_worker import TranscriptionWorker
 from devsnap.database import Database
 from devsnap.controllers.project_controller import ProjectController
 from devsnap.repositories.project_repository import ProjectRepository
+from devsnap.repositories.capture_repository import CaptureRepository
 
 
 class DevSnapApplication:
@@ -36,10 +37,14 @@ class DevSnapApplication:
         self.project_repository = ProjectRepository(self.database.connection)
         self.project_controller = ProjectController(self.project_repository)
 
+        self.capture_repository = CaptureRepository(self.database.connection)
+
         self.window = MainWindow()
 
         self.recorder = AudioRecorder()
-        self.capture_controller = CaptureController(self.recorder)
+        self.capture_controller = CaptureController(
+            self.recorder, self.capture_repository
+        )
         self.hotkey = HotKeyListener()
 
         self.transcription_thread = QThread()
@@ -83,6 +88,9 @@ class DevSnapApplication:
         # Project updated: project controller -> capture controller
         self.project_controller.active_project_changed.connect(
             self.capture_controller.set_active_project
+        )
+        self.capture_controller.storage_error_occurred.connect(
+            self.window.show_storage_error
         )
 
         # Project updates: controller → sidebar

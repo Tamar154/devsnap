@@ -2,6 +2,10 @@ from enum import Enum, auto
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from devsnap.repositories.capture_repository import (
+    CaptureRepository,
+    CaptureStorageError,
+)
 from devsnap.audio_recorder import AudioRecorder, SAMPLE_RATE
 from devsnap.entities import Project
 
@@ -19,13 +23,17 @@ class CaptureController(QObject):
     transcription_requested = Signal(object)  # carries the waveform to the worker
     transcript_ready = Signal(str)  # carries completed text to the UI
     error_occurred = Signal(str)  # carries an error message to the UI
+    storage_error_occurred = Signal(str)
 
-    def __init__(self, audio_recorder: AudioRecorder) -> None:
+    def __init__(
+        self, audio_recorder: AudioRecorder, capture_repository: CaptureRepository
+    ) -> None:
         super().__init__()
 
-        self._active_project_id: int | None = None
         self._recorder = audio_recorder
+        self._capture_repository = capture_repository
         self._state = AppState.READY
+        self._active_project_id: int | None = None
 
     @Slot()
     def handle_hotkey_pressed(self) -> None:
@@ -68,8 +76,33 @@ class CaptureController(QObject):
         if self._state is not AppState.TRANSCRIBING:
             return
 
-        self._change_emit_state(AppState.READY)
+        if not transcript.strip():
+            self._change_emit_state(AppState.READY)
+            self.error_occurred.emit("No speech was recognized.")
+            return
+
+        storage_error: str | None = None
+
+        if self._active_project_id is None:
+            storage_error = "There is no active project."
+        else:
+            try:
+                self._capture_repository.create(
+                    self._active_project_id,
+                    transcript,
+                )
+            except CaptureStorageError as error:
+                storage_error = str(error)
+
         self.transcript_ready.emit(transcript)
+        self._change_emit_state(AppState.READY)
+
+        if storage_error is not None:
+            self.storage_error_occurred.emit(
+                f"{storage_error}\n\n"
+                "The transcript was not saved. "
+                "It is still displayed; copy it before recording again or closing DevSnap."
+            )
 
     @Slot(str)
     def handle_transcription_failed(self, message: str) -> None:

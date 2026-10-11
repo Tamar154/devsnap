@@ -67,3 +67,7 @@ class MainWindow(QWidget):
         self._active_project_label.setText(
             project.name if project is not None else "No project selected"
         )
+
+    @Slot(str)
+    def show_storage_error(self, message: str) -> None:
+        QMessageBox.warning(self, "Transcript not saved", message)

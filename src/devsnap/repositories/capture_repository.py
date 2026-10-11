@@ -4,6 +4,10 @@ from datetime import datetime, timezone
 from devsnap.entities import Capture
 
 
+class CaptureStorageError(Exception):
+    pass
+
+
 class CaptureRepository:
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
@@ -29,7 +33,10 @@ class CaptureRepository:
                 raise RuntimeError("Capture was created without an ID")
 
             self._connection.commit()
-        except (sqlite3.Error, RuntimeError):
+        except sqlite3.Error as error:
+            self._connection.rollback()
+            raise CaptureStorageError("Could not save the transcript.") from error
+        except RuntimeError:
             self._connection.rollback()
             raise
 

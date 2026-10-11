@@ -7,7 +7,10 @@ from unittest.mock import patch
 import pytest
 
 from devsnap.database import Database
-from devsnap.repositories.capture_repository import CaptureRepository
+from devsnap.repositories.capture_repository import (
+    CaptureRepository,
+    CaptureStorageError,
+)
 from devsnap.repositories.project_repository import ProjectRepository
 
 
@@ -134,8 +137,10 @@ def test_create_rejects_unknown_project_and_recovers(
     projects: ProjectRepository,
     captures: CaptureRepository,
 ) -> None:
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(CaptureStorageError) as caught:
         captures.create(123, "Thought without a project")
+
+    assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
 
     assert not database.connection.in_transaction
     assert captures.list_by_project(123) == []
