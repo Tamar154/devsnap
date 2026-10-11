@@ -76,7 +76,8 @@ class ProjectSidebar(QWidget):
             self,
             "Delete project",
             (
-                f'Type "{project.name}" to permanently delete this project.\n'
+                f'Type "{project.name}" to permanently delete this project '
+                "and all its saved captures.\n"
                 "This cannot be undone."
             ),
         )
