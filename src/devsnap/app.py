@@ -2,6 +2,7 @@ import os
 import sys
 from pathlib import Path
 from groq import Groq
+from dotenv import load_dotenv
 
 from PySide6.QtCore import QThread, QStandardPaths
 from PySide6.QtWidgets import QApplication
@@ -47,7 +48,10 @@ class DevSnapApplication:
 
         self.project_controller = ProjectController(self.project_repository)
 
+        load_dotenv()
         groq_api_key = os.environ.get("GROQ_API_KEY", "").strip()
+
+        self.recorder = AudioRecorder()
 
         self.capture_controller = CaptureController(
             self.recorder,
@@ -56,7 +60,6 @@ class DevSnapApplication:
             extraction_enabled=bool(groq_api_key),
         )
 
-        self.recorder = AudioRecorder()
         self.hotkey = HotKeyListener()
 
         self.transcription_thread = QThread()
