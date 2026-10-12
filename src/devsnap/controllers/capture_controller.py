@@ -12,7 +12,6 @@ from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
 )
-from devsnap.repositories.note_repository import NoteRepository
 from devsnap.audio_recorder import AudioRecorder, SAMPLE_RATE
 from devsnap.entities import Project
 
@@ -41,12 +40,15 @@ class CaptureController(QObject):
         audio_recorder: AudioRecorder,
         capture_repository: CaptureRepository,
         note_repository: NoteRepository,
+        *,
+        extraction_enabled: bool,
     ) -> None:
         super().__init__()
 
         self._recorder = audio_recorder
         self._capture_repository = capture_repository
         self._note_repository = note_repository
+        self._extraction_enabled = extraction_enabled
         self._state = AppState.READY
         self._active_project_id: int | None = None
         self._extracting_capture_id: int | None = None
@@ -120,6 +122,14 @@ class CaptureController(QObject):
                 f"{storage_error}\n\n"
                 "The transcript was not saved. "
                 "Copy it before recording again or closing DevSnap."
+            )
+            return
+
+        if not self._extraction_enabled:
+            self._change_emit_state(AppState.READY)
+            self.extraction_error_occurred.emit(
+                "The transcript was saved, but note extraction is unavailable "
+                "because GROQ_API_KEY is not configured."
             )
             return
 

@@ -78,6 +78,14 @@ class MainWindow(QWidget):
     def show_storage_error(self, message: str) -> None:
         QMessageBox.warning(self, "Transcript not saved", message)
 
+    @Slot(str)
+    def show_extraction_error(self, message: str) -> None:
+        QMessageBox.warning(
+            self,
+            "Note extraction",
+            message,
+        )
+
     # Qt's method overridden
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._capture_state is not AppState.READY:

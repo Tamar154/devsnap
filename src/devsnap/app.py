@@ -1,5 +1,7 @@
+import os
 import sys
 from pathlib import Path
+from groq import Groq
 
 from PySide6.QtCore import QThread, QStandardPaths
 from PySide6.QtWidgets import QApplication
@@ -17,6 +19,8 @@ from devsnap.controllers.project_controller import ProjectController
 from devsnap.repositories.project_repository import ProjectRepository
 from devsnap.repositories.capture_repository import CaptureRepository
 from devsnap.repositories.note_repository import NoteRepository
+from devsnap.extraction_worker import ExtractionWorker
+from devsnap.note_extractor import NoteExtractor
 
 
 class DevSnapApplication:
@@ -42,8 +46,14 @@ class DevSnapApplication:
         self.window = MainWindow()
 
         self.project_controller = ProjectController(self.project_repository)
+
+        groq_api_key = os.environ.get("GROQ_API_KEY", "").strip()
+
         self.capture_controller = CaptureController(
-            self.recorder, self.capture_repository, self.note_repository
+            self.recorder,
+            self.capture_repository,
+            self.note_repository,
+            extraction_enabled=bool(groq_api_key),
         )
 
         self.recorder = AudioRecorder()
@@ -52,6 +62,23 @@ class DevSnapApplication:
         self.transcription_thread = QThread()
         self.transcription_worker = TranscriptionWorker(Transcriber())
         self.transcription_worker.moveToThread(self.transcription_thread)
+
+        self.groq_client: Groq | None = None
+        self.extraction_thread: QThread | None = None
+        self.extraction_worker: ExtractionWorker | None = None
+
+        if groq_api_key:
+            self.groq_client = Groq(
+                api_key=groq_api_key,
+                timeout=30.0,
+                max_retries=0,
+            )
+
+            self.extraction_thread = QThread()
+            self.extraction_worker = ExtractionWorker(NoteExtractor(self.groq_client))
+            self.extraction_worker.moveToThread(self.extraction_thread)
+
+            self.extraction_thread.finished.connect(self.extraction_worker.deleteLater)
 
         self._connect_signals()
 
@@ -72,6 +99,20 @@ class DevSnapApplication:
         self.capture_controller.state_changed.connect(self.window.show_state)
         self.capture_controller.transcript_ready.connect(self.window.show_transcript)
         self.capture_controller.error_occurred.connect(self.window.show_error)
+        self.capture_controller.extraction_error_occurred.connect(
+            self.window.show_extraction_error
+        )
+
+        if self.extraction_worker is not None:
+            self.capture_controller.extraction_requested.connect(
+                self.extraction_worker.extract
+            )
+            self.extraction_worker.completed.connect(
+                self.capture_controller.handle_extraction_completed
+            )
+            self.extraction_worker.failed.connect(
+                self.capture_controller.handle_extraction_failed
+            )
 
         sidebar = self.window.project_sidebar
 
@@ -109,6 +150,10 @@ class DevSnapApplication:
 
     def run(self) -> int:
         self.transcription_thread.start()
+
+        if self.extraction_thread is not None:
+            self.extraction_thread.start()
+
         self.hotkey.start()
         self.project_controller.load_projects()
 
@@ -120,11 +165,20 @@ class DevSnapApplication:
             self._shutdown()
 
     def _shutdown(self) -> None:
-        self.database.close()
         self.hotkey.stop()
         self.recorder.close()
+
         self.transcription_thread.quit()
         self.transcription_thread.wait()
+
+        if self.extraction_thread is not None:
+            self.extraction_thread.quit()
+            self.extraction_thread.wait()
+
+        if self.groq_client is not None:
+            self.groq_client.close()
+
+        self.database.close()
 
 
 def main() -> None:
