@@ -2,7 +2,7 @@ import sqlite3
 
 from datetime import datetime, timezone
 
-from devsnap.entities import Note, NoteStatus, NotePriority, NoteType
+from devsnap.entities import Note, NoteStatus, NotePriority, NoteType, ExtractionStatus
 from devsnap.extraction_models import ExtractedNote
 
 
@@ -14,29 +14,51 @@ class NoteRepository:
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
 
-    def create_many(
-        self, capture_id: int, extracted_notes: list[ExtractedNote]
+    def save_extraction(
+        self,
+        capture_id: int,
+        extracted_notes: list[ExtractedNote],
     ) -> list[Note]:
-        if not extracted_notes:
-            return []
 
         created_at = datetime.now(timezone.utc)
         notes: list[Note] = []
 
         try:
+            # Update only captures that have not already succeeded.
+            cursor = self._connection.execute(
+                """
+                UPDATE captures
+                SET extraction_status = ?
+                WHERE id = ?
+                AND extraction_status IN (?, ?)
+                """,
+                (
+                    ExtractionStatus.SUCCEEDED.value,
+                    capture_id,
+                    ExtractionStatus.PENDING.value,
+                    ExtractionStatus.FAILED.value,
+                ),
+            )
+
+            if cursor.rowcount == 0:
+                raise NoteStorageError(
+                    "The capture does not exist or has already been processed."
+                )
+
+            # Save the notes belonging to this extraction.
             for extracted_note in extracted_notes:
                 cursor = self._connection.execute(
                     """
                     INSERT INTO notes (
-                        capture_id, 
-                        content, 
-                        type, 
+                        capture_id,
+                        content,
+                        type,
                         priority,
-                        status, 
+                        status,
                         created_at
                     )
                     VALUES (?, ?, ?, ?, ?, ?)
-                """,
+                    """,
                     (
                         capture_id,
                         extracted_note.content,
@@ -64,13 +86,14 @@ class NoteRepository:
                     )
                 )
 
+            # Commit the status update and all notes together.
             self._connection.commit()
 
         except sqlite3.Error as error:
             self._connection.rollback()
-            raise NoteStorageError("Could not save the notes.") from error
+            raise NoteStorageError("Could not save the extraction.") from error
 
-        except RuntimeError:
+        except (NoteStorageError, RuntimeError):
             self._connection.rollback()
             raise
 
