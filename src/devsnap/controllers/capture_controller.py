@@ -2,6 +2,12 @@ from enum import Enum, auto
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+
+from devsnap.extraction_models import ExtractedNote
+from devsnap.repositories.note_repository import (
+    NoteRepository,
+    NoteStorageError,
+)
 from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
@@ -23,10 +29,12 @@ class AppState(Enum):
 class CaptureController(QObject):
     state_changed = Signal(object)
     transcription_requested = Signal(object)  # carries the waveform to the worker
+    extraction_requested = Signal(object)  # carries a saved Capture
     transcript_ready = Signal(str)  # carries completed text to the UI
     error_occurred = Signal(str)  # carries an error message to the UI
-    extraction_requested = Signal(object)  # carries a saved Capture
+    notes_ready = Signal(object)  # carries list[Note] after successful saving
     storage_error_occurred = Signal(str)
+    extraction_error_occurred = Signal(str)
 
     def __init__(
         self,
@@ -41,6 +49,7 @@ class CaptureController(QObject):
         self._note_repository = note_repository
         self._state = AppState.READY
         self._active_project_id: int | None = None
+        self._extracting_capture_id: int | None = None
 
     @Slot()
     def handle_hotkey_pressed(self) -> None:
@@ -118,6 +127,57 @@ class CaptureController(QObject):
 
         self._change_emit_state(AppState.READY)
         self.error_occurred.emit(message)
+
+    @Slot(int, object)
+    def handle_extraction_completed(
+        self,
+        capture_id: int,
+        extracted_notes: list[ExtractedNote],
+    ) -> None:
+        if self._state is not AppState.EXTRACTING:
+            return
+
+        if capture_id != self._extracting_capture_id:
+            return
+
+        try:
+            notes = self._note_repository.save_extraction(
+                capture_id,
+                extracted_notes,
+            )
+        except NoteStorageError as error:
+            self.handle_extraction_failed(capture_id, str(error))
+            return
+
+        self._extracting_capture_id = None
+        self._change_emit_state(AppState.READY)
+        self.notes_ready.emit(notes)
+
+    @Slot(int, str)
+    def handle_extraction_failed(
+        self,
+        capture_id: int,
+        message: str,
+    ) -> None:
+        if self._state is not AppState.EXTRACTING:
+            return
+
+        if capture_id != self._extracting_capture_id:
+            return
+
+        warning = (
+            f"{message}\n\n"
+            "The transcript is saved, but note extraction did not complete."
+        )
+
+        try:
+            self._capture_repository.mark_extraction_failed(capture_id)
+        except CaptureStorageError:
+            warning += "\nThe extraction status could not be updated in the database."
+
+        self._extracting_capture_id = None
+        self._change_emit_state(AppState.READY)
+        self.extraction_error_occurred.emit(warning)
 
     @Slot(object)
     def set_active_project(self, project: Project | None) -> None:
