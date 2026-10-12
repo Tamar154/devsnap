@@ -5,14 +5,15 @@ import numpy as np
 import pytest
 
 from devsnap.audio_recorder import SAMPLE_RATE
-from devsnap.controllers.capture_controller import (
-    AppState,
-    CaptureController,
-)
 from devsnap.entities import Project
+from devsnap.repositories.note_repository import NoteRepository
 from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
+)
+from devsnap.controllers.capture_controller import (
+    AppState,
+    CaptureController,
 )
 
 
@@ -74,11 +75,12 @@ def repository() -> Mock:
 def controller(
     recorder: FakeRecorder,
     repository: Mock,
+    note_repository: Mock,
 ) -> CaptureController:
-    # The fake supplies the recorder methods used by this controller.
     return CaptureController(
         recorder,  # type: ignore[arg-type]
         repository,
+        note_repository,
     )
 
 
@@ -93,6 +95,11 @@ def events(controller: CaptureController) -> CaptureEvents:
     controller.transcription_requested.connect(recorded.on_transcription_requested)
 
     return recorded
+
+
+@pytest.fixture
+def note_repository() -> Mock:
+    return Mock(spec=NoteRepository)
 
 
 def begin_transcription(

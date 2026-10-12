@@ -6,6 +6,7 @@ from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
 )
+from devsnap.repositories.note_repository import NoteRepository
 from devsnap.audio_recorder import AudioRecorder, SAMPLE_RATE
 from devsnap.entities import Project
 
@@ -16,6 +17,7 @@ class AppState(Enum):
     READY = auto()
     RECORDING = auto()
     TRANSCRIBING = auto()
+    EXTRACTING = auto()
 
 
 class CaptureController(QObject):
@@ -23,15 +25,20 @@ class CaptureController(QObject):
     transcription_requested = Signal(object)  # carries the waveform to the worker
     transcript_ready = Signal(str)  # carries completed text to the UI
     error_occurred = Signal(str)  # carries an error message to the UI
+    extraction_requested = Signal(object)  # carries a saved Capture
     storage_error_occurred = Signal(str)
 
     def __init__(
-        self, audio_recorder: AudioRecorder, capture_repository: CaptureRepository
+        self,
+        audio_recorder: AudioRecorder,
+        capture_repository: CaptureRepository,
+        note_repository: NoteRepository,
     ) -> None:
         super().__init__()
 
         self._recorder = audio_recorder
         self._capture_repository = capture_repository
+        self._note_repository = note_repository
         self._state = AppState.READY
         self._active_project_id: int | None = None
 

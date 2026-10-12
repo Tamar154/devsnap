@@ -16,6 +16,7 @@ from devsnap.database import Database
 from devsnap.controllers.project_controller import ProjectController
 from devsnap.repositories.project_repository import ProjectRepository
 from devsnap.repositories.capture_repository import CaptureRepository
+from devsnap.repositories.note_repository import NoteRepository
 
 
 class DevSnapApplication:
@@ -35,16 +36,17 @@ class DevSnapApplication:
         self.database = Database(str(data_directory / "devsnap.db"))
 
         self.project_repository = ProjectRepository(self.database.connection)
-        self.project_controller = ProjectController(self.project_repository)
-
         self.capture_repository = CaptureRepository(self.database.connection)
+        self.note_repository = NoteRepository(self.database.connection)
 
         self.window = MainWindow()
 
-        self.recorder = AudioRecorder()
+        self.project_controller = ProjectController(self.project_repository)
         self.capture_controller = CaptureController(
-            self.recorder, self.capture_repository
+            self.recorder, self.capture_repository, self.note_repository
         )
+
+        self.recorder = AudioRecorder()
         self.hotkey = HotKeyListener()
 
         self.transcription_thread = QThread()
