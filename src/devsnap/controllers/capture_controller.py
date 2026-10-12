@@ -97,28 +97,35 @@ class CaptureController(QObject):
             self.error_occurred.emit("No speech was recognized.")
             return
 
+        capture = None
         storage_error: str | None = None
 
         if self._active_project_id is None:
             storage_error = "There is no active project."
         else:
             try:
-                self._capture_repository.create(
+                capture = self._capture_repository.create(
                     self._active_project_id,
                     transcript,
                 )
             except CaptureStorageError as error:
                 storage_error = str(error)
 
+        # Preserve the transcript on screen even if saving failed.
         self.transcript_ready.emit(transcript)
-        self._change_emit_state(AppState.READY)
 
-        if storage_error is not None:
+        if capture is None:
+            self._change_emit_state(AppState.READY)
             self.storage_error_occurred.emit(
                 f"{storage_error}\n\n"
                 "The transcript was not saved. "
-                "It is still displayed; copy it before recording again or closing DevSnap."
+                "Copy it before recording again or closing DevSnap."
             )
+            return
+
+        self._extracting_capture_id = capture.id
+        self._change_emit_state(AppState.EXTRACTING)
+        self.extraction_requested.emit(capture)
 
     @Slot(str)
     def handle_transcription_failed(self, message: str) -> None:
