@@ -32,10 +32,12 @@ class Database:
                 project_id INTEGER NOT NULL,
                 transcript TEXT NOT NULL,
                 created_at TEXT NOT NULL,
+                extraction_status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (extraction_status IN ('pending', 'succeeded', 'failed')),
                 FOREIGN KEY (project_id)
                     REFERENCES projects(id)
                     ON DELETE CASCADE
-                )
+            )
         """)
 
         # Create "notes" table

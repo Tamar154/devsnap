@@ -1,7 +1,7 @@
 import sqlite3
 from datetime import datetime, timezone
 
-from devsnap.entities import Capture
+from devsnap.entities import Capture, ExtractionStatus
 
 
 class CaptureStorageError(Exception):
@@ -50,7 +50,7 @@ class CaptureRepository:
     def list_by_project(self, project_id: int) -> list[Capture]:
         cursor = self._connection.execute(
             """
-            SELECT id, project_id, transcript, created_at
+            SELECT id, project_id, transcript, created_at, extraction_status
             FROM captures
             WHERE project_id = ?
             ORDER BY created_at DESC, id DESC
@@ -66,6 +66,7 @@ class CaptureRepository:
                 project_id=row["project_id"],
                 transcript=row["transcript"],
                 created_at=datetime.fromisoformat(row["created_at"]),
+                extraction_status=ExtractionStatus(row["extraction_status"]),
             )
             for row in rows
         ]

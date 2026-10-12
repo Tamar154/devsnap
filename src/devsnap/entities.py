@@ -9,12 +9,19 @@ class Project:
     name: str
 
 
+class ExtractionStatus(StrEnum):
+    PENDING = "pending"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
 @dataclass(frozen=True)
 class Capture:
     id: int
     project_id: int
     transcript: str
     created_at: datetime
+    extraction_status: ExtractionStatus = ExtractionStatus.PENDING
 
 
 class NoteType(StrEnum):
