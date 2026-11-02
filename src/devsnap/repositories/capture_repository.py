@@ -1,7 +1,7 @@
 import sqlite3
 from datetime import datetime, timezone
 
-from devsnap.entities import Capture
+from devsnap.entities import Capture, ExtractionStatus
 
 
 class CaptureStorageError(Exception):
@@ -50,7 +50,7 @@ class CaptureRepository:
     def list_by_project(self, project_id: int) -> list[Capture]:
         cursor = self._connection.execute(
             """
-            SELECT id, project_id, transcript, created_at
+            SELECT id, project_id, transcript, created_at, extraction_status
             FROM captures
             WHERE project_id = ?
             ORDER BY created_at DESC, id DESC
@@ -66,6 +66,41 @@ class CaptureRepository:
                 project_id=row["project_id"],
                 transcript=row["transcript"],
                 created_at=datetime.fromisoformat(row["created_at"]),
+                extraction_status=ExtractionStatus(row["extraction_status"]),
             )
             for row in rows
         ]
+
+    def mark_extraction_failed(self, capture_id: int) -> None:
+        try:
+            cursor = self._connection.execute(
+                """
+                UPDATE captures
+                SET extraction_status = ?
+                WHERE id = ?
+                AND extraction_status IN (?, ?)
+                """,
+                (
+                    ExtractionStatus.FAILED.value,
+                    capture_id,
+                    ExtractionStatus.PENDING.value,
+                    ExtractionStatus.FAILED.value,
+                ),
+            )
+
+            if cursor.rowcount == 0:
+                raise CaptureStorageError(
+                    "The capture does not exist or has already been processed."
+                )
+
+            self._connection.commit()
+
+        except sqlite3.Error as error:
+            self._connection.rollback()
+            raise CaptureStorageError(
+                "Could not update the capture's extraction status."
+            ) from error
+
+        except CaptureStorageError:
+            self._connection.rollback()
+            raise

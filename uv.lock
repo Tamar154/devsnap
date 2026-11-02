@@ -187,6 +187,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pynput" },
     { name = "pyside6" },
+    { name = "python-dotenv" },
     { name = "sounddevice" },
 ]
 
@@ -208,6 +209,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pynput", specifier = ">=1.8.2" },
     { name = "pyside6", specifier = ">=6.11.2" },
+    { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "sounddevice", specifier = ">=0.5.6" },
 ]
 
