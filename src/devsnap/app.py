@@ -11,6 +11,7 @@ from devsnap.audio_recorder import AudioRecorder
 from devsnap.controllers.capture_controller import (
     CaptureController,
 )
+from devsnap.controllers.note_controller import NoteController
 from devsnap.hotkey import HotKeyListener
 from devsnap.main_window import MainWindow
 from devsnap.transcriber import Transcriber
@@ -43,6 +44,8 @@ class DevSnapApplication:
         self.project_repository = ProjectRepository(self.database.connection)
         self.capture_repository = CaptureRepository(self.database.connection)
         self.note_repository = NoteRepository(self.database.connection)
+
+        self.note_controller = NoteController(self.note_repository)
 
         self.window = MainWindow()
 
@@ -150,6 +153,17 @@ class DevSnapApplication:
             self.window.show_active_project
         )
         self.project_controller.error_occurred.connect(self.window.show_project_error)
+
+        # Selecting a project loads its saved notes.
+        self.project_controller.active_project_changed.connect(
+            self.note_controller.set_active_project
+        )
+
+        # Loaded notes are displayed in the window.
+        self.note_controller.notes_changed.connect(self.window.show_notes)
+
+        # Successful extraction refreshes the project's complete note list.
+        self.capture_controller.notes_ready.connect(self.note_controller.load_notes)
 
     def run(self) -> int:
         self.transcription_thread.start()
