@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 
 from devsnap.entities import Project
 from devsnap.controllers.capture_controller import AppState
-from devsnap.project_sidebar import ProjectSidebar
+from devsnap.ui.project_sidebar import ProjectSidebar
 
 STATUS_TEXT = {
     AppState.READY: "🟢 Ready",

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from devsnap.controllers.project_controller import ProjectController
-from devsnap.database import Database
+from devsnap.storage.database import Database
 from devsnap.entities import Project
 from devsnap.repositories.project_repository import ProjectRepository
 

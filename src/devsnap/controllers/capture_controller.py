@@ -6,7 +6,7 @@ from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
 )
-from devsnap.audio_recorder import AudioRecorder, SAMPLE_RATE
+from devsnap.audio.audio_recorder import AudioRecorder, SAMPLE_RATE
 from devsnap.entities import Project
 
 MIN_RECORDING_DURATION_SECONDS = 0.5

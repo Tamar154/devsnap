@@ -4,15 +4,15 @@ from pathlib import Path
 from PySide6.QtCore import QThread, QStandardPaths
 from PySide6.QtWidgets import QApplication
 
-from devsnap.audio_recorder import AudioRecorder
+from devsnap.audio.audio_recorder import AudioRecorder
 from devsnap.controllers.capture_controller import (
     CaptureController,
 )
-from devsnap.hotkey import HotKeyListener
-from devsnap.main_window import MainWindow
-from devsnap.transcriber import Transcriber
-from devsnap.transcription_worker import TranscriptionWorker
-from devsnap.database import Database
+from devsnap.input.hotkey import HotKeyListener
+from devsnap.ui.main_window import MainWindow
+from devsnap.transcription.transcriber import Transcriber
+from devsnap.transcription.transcription_worker import TranscriptionWorker
+from devsnap.storage.database import Database
 from devsnap.controllers.project_controller import ProjectController
 from devsnap.repositories.project_repository import ProjectRepository
 from devsnap.repositories.capture_repository import CaptureRepository

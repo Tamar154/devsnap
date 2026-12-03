@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from devsnap.audio_recorder import SAMPLE_RATE
+from devsnap.audio.audio_recorder import SAMPLE_RATE
 from devsnap.controllers.capture_controller import (
     AppState,
     CaptureController,
