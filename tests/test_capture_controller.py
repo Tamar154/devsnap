@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from unittest.mock import Mock
-
+from datetime import datetime, timezone
 import numpy as np
 import pytest
 
@@ -9,7 +9,7 @@ from devsnap.controllers.capture_controller import (
     AppState,
     CaptureController,
 )
-from devsnap.entities import Project
+from devsnap.entities import Project, Capture
 from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
@@ -40,6 +40,7 @@ class CaptureEvents:
     storage_errors: list[str] = field(default_factory=list)
     waveforms: list[np.ndarray] = field(default_factory=list)
     order: list[str] = field(default_factory=list)
+    captures: list[list[Capture]] = field(default_factory=list)
 
     def on_state(self, state: AppState) -> None:
         self.states.append(state)
@@ -60,6 +61,9 @@ class CaptureEvents:
     def on_transcription_requested(self, waveform: np.ndarray) -> None:
         self.waveforms.append(waveform)
 
+    def on_captures_changed(self, captures: list[Capture]) -> None:
+        self.captures.append(captures)
+
 
 @pytest.fixture
 def recorder() -> FakeRecorder:
@@ -68,7 +72,9 @@ def recorder() -> FakeRecorder:
 
 @pytest.fixture
 def repository() -> Mock:
-    return Mock(spec=CaptureRepository)
+    repository = Mock(spec=CaptureRepository)
+    repository.list_by_project.return_value = []
+    return repository
 
 
 @pytest.fixture
@@ -94,6 +100,7 @@ def events(controller: CaptureController) -> CaptureEvents:
     controller.error_occurred.connect(recorded.on_error)
     controller.storage_error_occurred.connect(recorded.on_storage_error)
     controller.transcription_requested.connect(recorded.on_transcription_requested)
+    controller.captures_changed.connect(recorded.on_captures_changed)
 
     return recorded
 
@@ -239,6 +246,9 @@ def test_failed_save_preserves_transcript_and_reports_warning(
         "storage_error",
     ]
 
+    repository.list_by_project.assert_not_called()
+    assert events.captures == []
+
 
 @pytest.mark.parametrize("transcript", ["", "   ", "\n\t"])
 def test_blank_transcription_is_not_saved(
@@ -370,4 +380,76 @@ def test_recording_can_resume_after_storage_failure(
         "First thought",
         "Second thought",
     ]
+    assert events.states[-1] == AppState.READY
+
+
+def test_load_captures_for_active_project(
+    controller: CaptureController,
+    repository: Mock,
+    events: CaptureEvents,
+    session: SessionState,
+) -> None:
+    session.active_project = Project(id=7, name="DevSnap")
+
+    captures = [
+        Capture(
+            id=1,
+            project_id=7,
+            transcript="First thought",
+            created_at=datetime.now(timezone.utc),
+        ),
+        Capture(
+            id=2,
+            project_id=7,
+            transcript="Second thought",
+            created_at=datetime.now(timezone.utc),
+        ),
+    ]
+
+    repository.list_by_project.return_value = captures
+
+    controller.load_captures()
+
+    repository.list_by_project.assert_called_once_with(7)
+    assert events.captures == [captures]
+
+
+def test_load_captures_without_active_project(
+    controller: CaptureController,
+    repository: Mock,
+    events: CaptureEvents,
+    session: SessionState,
+) -> None:
+    session.active_project = None
+
+    controller.load_captures()
+
+    repository.list_by_project.assert_not_called()
+    assert events.captures == [[]]
+
+
+def test_successful_transcription_refreshes_captures(
+    controller: CaptureController,
+    repository: Mock,
+    events: CaptureEvents,
+    session: SessionState,
+) -> None:
+    begin_transcription(controller, session, project_id=7)
+
+    capture = Capture(
+        id=1,
+        project_id=7,
+        transcript="New thought",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    repository.create.return_value = capture
+    repository.list_by_project.return_value = [capture]
+
+    controller.on_transcription_completed("New thought")
+
+    repository.create.assert_called_once_with(7, "New thought")
+    repository.list_by_project.assert_called_once_with(7)
+
+    assert events.captures == [[capture]]
     assert events.states[-1] == AppState.READY
