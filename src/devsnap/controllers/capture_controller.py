@@ -9,6 +9,7 @@ from devsnap.repositories.capture_repository import (
 )
 from devsnap.audio.audio_recorder import AudioRecorder, SAMPLE_RATE
 from devsnap.session_state import SessionState
+from devsnap.entities import Capture
 
 MIN_RECORDING_DURATION_SECONDS = 0.5
 
@@ -25,6 +26,7 @@ class CaptureController(QObject):
     transcript_ready = Signal(str)  # carries completed text to the UI
     error_occurred = Signal(str)  # carries an error message to the UI
     storage_error_occurred = Signal(str)
+    captures_changed = Signal(object)
 
     def __init__(
         self,
@@ -87,6 +89,8 @@ class CaptureController(QObject):
                 "The transcript was not saved. "
                 "It is still displayed; copy it before recording again or closing DevSnap."
             )
+        else:
+            self.load_captures()
 
     @Slot(str)
     def on_transcription_failed(self, message: str) -> None:
@@ -130,3 +134,14 @@ class CaptureController(QObject):
             return str(error)
 
         return None
+
+    @Slot()
+    def load_captures(self) -> None:
+        project_id = self._session.active_project_id
+
+        if project_id is None:
+            captures = []
+        else:
+            captures = self._capture_repository.list_by_project(project_id)
+
+        self.captures_changed.emit(captures)

@@ -37,6 +37,9 @@ def connect_capture_flow(
     controller.error_occurred.connect(window.show_error)
     controller.storage_error_occurred.connect(window.show_storage_error)
 
+    # UI feedback: show saved transcripts
+    controller.captures_changed.connect(window.show_captures)
+
 
 def connect_project_flow(
     controller: ProjectController, sidebar: ProjectSidebar, window: MainWindow
@@ -58,3 +61,9 @@ def connect_project_flow(
 
     # UI feedback: display project management errors
     controller.error_occurred.connect(window.show_project_error)
+
+
+def connect_project_capture_flow(
+    projects: ProjectController, captures: CaptureController
+) -> None:
+    projects.active_project_changed.connect(captures.load_captures)

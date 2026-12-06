@@ -17,7 +17,11 @@ from devsnap.controllers.project_controller import ProjectController
 from devsnap.repositories.project_repository import ProjectRepository
 from devsnap.repositories.capture_repository import CaptureRepository
 from devsnap.session_state import SessionState
-from devsnap.wiring import connect_capture_flow, connect_project_flow
+from devsnap.wiring import (
+    connect_capture_flow,
+    connect_project_flow,
+    connect_project_capture_flow,
+)
 
 
 class DevSnapApplication:
@@ -71,6 +75,10 @@ class DevSnapApplication:
             controller=self.project_controller,
             sidebar=self.window.project_sidebar,
             window=self.window,
+        )
+
+        connect_project_capture_flow(
+            projects=self.project_controller, captures=self.capture_controller
         )
 
     def run(self) -> int:
