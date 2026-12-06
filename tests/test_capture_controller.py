@@ -14,6 +14,7 @@ from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
 )
+from devsnap.session_state import SessionState
 
 
 class FakeRecorder:
@@ -74,11 +75,13 @@ def repository() -> Mock:
 def controller(
     recorder: FakeRecorder,
     repository: Mock,
+    session: SessionState,
 ) -> CaptureController:
     # The fake supplies the recorder methods used by this controller.
     return CaptureController(
         recorder,  # type: ignore[arg-type]
         repository,
+        session,
     )
 
 
@@ -97,9 +100,13 @@ def events(controller: CaptureController) -> CaptureEvents:
 
 def begin_transcription(
     controller: CaptureController,
+    session: SessionState,
     project_id: int = 7,
 ) -> None:
-    controller.set_active_project(Project(id=project_id, name="DevSnap"))
+    session.active_project = Project(
+        id=project_id,
+        name="DevSnap",
+    )
     controller.handle_hotkey_pressed()
     controller.handle_hotkey_released()
 
@@ -126,9 +133,10 @@ def test_clearing_active_project_blocks_recording(
     controller: CaptureController,
     recorder: FakeRecorder,
     events: CaptureEvents,
+    session: SessionState,
 ) -> None:
-    controller.set_active_project(Project(id=7, name="DevSnap"))
-    controller.set_active_project(None)
+    session.active_project = Project(id=7, name="DevSnap")
+    session.active_project = None
 
     controller.handle_hotkey_pressed()
 
@@ -141,8 +149,9 @@ def test_valid_recording_requests_transcription(
     recorder: FakeRecorder,
     repository: Mock,
     events: CaptureEvents,
+    session: SessionState,
 ) -> None:
-    begin_transcription(controller)
+    begin_transcription(controller, session)
 
     assert recorder.start_count == 1
     assert recorder.stop_count == 1
@@ -162,12 +171,16 @@ def test_invalid_audio_returns_to_ready_without_saving(
     repository: Mock,
     events: CaptureEvents,
     sample_count: int,
+    session: SessionState,
 ) -> None:
     recorder.waveform = np.zeros(sample_count, dtype=np.float32)
 
-    begin_transcription(controller)
+    begin_transcription(controller, session)
 
-    assert events.states == [AppState.RECORDING, AppState.READY]
+    assert events.states == [
+        AppState.RECORDING,
+        AppState.READY,
+    ]
     assert len(events.errors) == 1
     assert events.waveforms == []
     repository.create.assert_not_called()
@@ -177,8 +190,9 @@ def test_successful_transcription_saves_before_ready(
     controller: CaptureController,
     repository: Mock,
     events: CaptureEvents,
+    session: SessionState,
 ) -> None:
-    begin_transcription(controller, project_id=42)
+    begin_transcription(controller, session, project_id=42)
     events.order.clear()
 
     def record_save(project_id: int, transcript: str) -> None:
@@ -202,9 +216,11 @@ def test_failed_save_preserves_transcript_and_reports_warning(
     controller: CaptureController,
     repository: Mock,
     events: CaptureEvents,
+    session: SessionState,
 ) -> None:
-    begin_transcription(controller)
+    begin_transcription(controller, session)
     events.order.clear()
+
     repository.create.side_effect = CaptureStorageError(
         "Could not save the transcript."
     )
@@ -217,7 +233,11 @@ def test_failed_save_preserves_transcript_and_reports_warning(
     assert events.errors == []
     assert len(events.storage_errors) == 1
     assert "not saved" in events.storage_errors[0].lower()
-    assert events.order == ["transcript", "READY", "storage_error"]
+    assert events.order == [
+        "transcript",
+        "READY",
+        "storage_error",
+    ]
 
 
 @pytest.mark.parametrize("transcript", ["", "   ", "\n\t"])
@@ -226,8 +246,9 @@ def test_blank_transcription_is_not_saved(
     repository: Mock,
     events: CaptureEvents,
     transcript: str,
+    session: SessionState,
 ) -> None:
-    begin_transcription(controller)
+    begin_transcription(controller, session)
 
     controller.handle_transcription_completed(transcript)
 
@@ -242,12 +263,14 @@ def test_missing_project_at_completion_preserves_transcript(
     controller: CaptureController,
     repository: Mock,
     events: CaptureEvents,
+    session: SessionState,
 ) -> None:
-    begin_transcription(controller)
+    begin_transcription(controller, session)
 
     # Exercise the defensive branch; the disabled sidebar prevents
     # this through normal user interaction.
-    controller.set_active_project(None)
+    session.active_project = None
+
     controller.handle_transcription_completed("Keep this thought.")
 
     repository.create.assert_not_called()
@@ -261,8 +284,9 @@ def test_transcription_failure_does_not_save(
     controller: CaptureController,
     repository: Mock,
     events: CaptureEvents,
+    session: SessionState,
 ) -> None:
-    begin_transcription(controller)
+    begin_transcription(controller, session)
 
     controller.handle_transcription_failed("Transcription failed.")
 
@@ -291,8 +315,9 @@ def test_duplicate_completion_does_not_save_twice(
     controller: CaptureController,
     repository: Mock,
     events: CaptureEvents,
+    session: SessionState,
 ) -> None:
-    begin_transcription(controller)
+    begin_transcription(controller, session)
 
     controller.handle_transcription_completed("One thought")
     controller.handle_transcription_completed("One thought")
@@ -305,8 +330,9 @@ def test_hotkey_is_ignored_during_transcription(
     controller: CaptureController,
     recorder: FakeRecorder,
     events: CaptureEvents,
+    session: SessionState,
 ) -> None:
-    begin_transcription(controller)
+    begin_transcription(controller, session)
 
     controller.handle_hotkey_pressed()
     controller.handle_hotkey_released()
@@ -322,8 +348,10 @@ def test_recording_can_resume_after_storage_failure(
     recorder: FakeRecorder,
     repository: Mock,
     events: CaptureEvents,
+    session: SessionState,
 ) -> None:
-    begin_transcription(controller)
+    begin_transcription(controller, session)
+
     repository.create.side_effect = CaptureStorageError("Save failed")
 
     controller.handle_transcription_completed("First thought")
@@ -338,5 +366,8 @@ def test_recording_can_resume_after_storage_failure(
     assert recorder.start_count == 2
     assert recorder.stop_count == 2
     repository.create.assert_called_once_with(7, "Second thought")
-    assert events.transcripts == ["First thought", "Second thought"]
+    assert events.transcripts == [
+        "First thought",
+        "Second thought",
+    ]
     assert events.states[-1] == AppState.READY

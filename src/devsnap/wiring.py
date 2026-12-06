@@ -58,10 +58,3 @@ def connect_project_flow(
 
     # UI feedback: display project management errors
     controller.error_occurred.connect(window.show_project_error)
-
-
-def connect_project_capture_sync(
-    projects: ProjectController, captures: CaptureController
-) -> None:
-    """Ensure captures are saved under the active project"""
-    projects.active_project_changed.connect(captures.set_active_project)

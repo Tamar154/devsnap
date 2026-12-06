@@ -1,10 +1,10 @@
 from PySide6.QtCore import QObject, Signal, Slot
 
-from devsnap.entities import Project
 from devsnap.repositories.project_repository import (
     ProjectRepository,
     ProjectNameAlreadyExistsError,
 )
+from devsnap.session_state import SessionState
 
 
 class ProjectController(QObject):
@@ -12,11 +12,11 @@ class ProjectController(QObject):
     active_project_changed = Signal(object)
     error_occurred = Signal(str)
 
-    def __init__(self, repository: ProjectRepository) -> None:
+    def __init__(self, repository: ProjectRepository, session: SessionState) -> None:
         super().__init__()
 
         self._repository = repository
-        self._active_project: Project | None = None
+        self._session = session
 
     @Slot()
     def load_projects(self) -> None:
@@ -31,7 +31,7 @@ class ProjectController(QObject):
             self.error_occurred.emit(str(error))
             return
 
-        self._active_project = new_project
+        self._session.active_project = new_project
         self.load_projects()  # refresh the list
         self.active_project_changed.emit(new_project)
 
@@ -44,7 +44,7 @@ class ProjectController(QObject):
             self.load_projects()
             return
 
-        self._active_project = project
+        self._session.active_project = project
         self.active_project_changed.emit(project)
 
     @Slot(int, str)
@@ -59,22 +59,28 @@ class ProjectController(QObject):
             self.error_occurred.emit("The project no longer exists")
             return
 
-        if self._active_project is not None and self._active_project.id == project_id:
-            self._active_project = renamed_project
+        if (
+            self._session.active_project is not None
+            and self._session.active_project.id == project_id
+        ):
+            self._session.active_project = renamed_project
 
         self.load_projects()
-        self.active_project_changed.emit(self._active_project)
+        self.active_project_changed.emit(self._session.active_project)
 
     @Slot(int)
     def delete_project(self, project_id: int) -> None:
         deleted = self._repository.delete(project_id)
 
         # Update active project if the deleted one was active
-        if self._active_project is not None and self._active_project.id == project_id:
-            self._active_project = None
+        if (
+            self._session.active_project is not None
+            and self._session.active_project.id == project_id
+        ):
+            self._session.active_project = None
 
         self.load_projects()
-        self.active_project_changed.emit(self._active_project)
+        self.active_project_changed.emit(self._session.active_project)
 
         if not deleted:
             self.error_occurred.emit("The project no longer exists")

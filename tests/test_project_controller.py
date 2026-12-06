@@ -7,6 +7,7 @@ from devsnap.controllers.project_controller import ProjectController
 from devsnap.storage.database import Database
 from devsnap.entities import Project
 from devsnap.repositories.project_repository import ProjectRepository
+from devsnap.session_state import SessionState
 
 
 @dataclass
@@ -46,8 +47,11 @@ def repository() -> Iterator[ProjectRepository]:
 
 
 @pytest.fixture
-def controller(repository: ProjectRepository) -> ProjectController:
-    return ProjectController(repository)
+def controller(
+    repository: ProjectRepository,
+    session: SessionState,
+) -> ProjectController:
+    return ProjectController(repository, session)
 
 
 @pytest.fixture

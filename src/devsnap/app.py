@@ -16,11 +16,8 @@ from devsnap.storage.database import Database
 from devsnap.controllers.project_controller import ProjectController
 from devsnap.repositories.project_repository import ProjectRepository
 from devsnap.repositories.capture_repository import CaptureRepository
-from devsnap.wiring import (
-    connect_capture_flow,
-    connect_project_flow,
-    connect_project_capture_sync,
-)
+from devsnap.session_state import SessionState
+from devsnap.wiring import connect_capture_flow, connect_project_flow
 
 
 class DevSnapApplication:
@@ -39,8 +36,12 @@ class DevSnapApplication:
 
         self.database = Database(str(data_directory / "devsnap.db"))
 
+        self.session = SessionState()
+
         self.project_repository = ProjectRepository(self.database.connection)
-        self.project_controller = ProjectController(self.project_repository)
+        self.project_controller = ProjectController(
+            self.project_repository, self.session
+        )
 
         self.capture_repository = CaptureRepository(self.database.connection)
 
@@ -48,7 +49,7 @@ class DevSnapApplication:
 
         self.recorder = AudioRecorder()
         self.capture_controller = CaptureController(
-            self.recorder, self.capture_repository
+            self.recorder, self.capture_repository, self.session
         )
         self.hotkey = HotKeyListener()
 
@@ -64,10 +65,6 @@ class DevSnapApplication:
             controller=self.capture_controller,
             worker=self.transcription_worker,
             window=self.window,
-        )
-
-        connect_project_capture_sync(
-            projects=self.project_controller, captures=self.capture_controller
         )
 
         connect_project_flow(

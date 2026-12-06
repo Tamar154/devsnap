@@ -7,7 +7,7 @@ from devsnap.repositories.capture_repository import (
     CaptureStorageError,
 )
 from devsnap.audio.audio_recorder import AudioRecorder, SAMPLE_RATE
-from devsnap.entities import Project
+from devsnap.session_state import SessionState
 
 MIN_RECORDING_DURATION_SECONDS = 0.5
 
@@ -26,21 +26,24 @@ class CaptureController(QObject):
     storage_error_occurred = Signal(str)
 
     def __init__(
-        self, audio_recorder: AudioRecorder, capture_repository: CaptureRepository
+        self,
+        audio_recorder: AudioRecorder,
+        capture_repository: CaptureRepository,
+        session: SessionState,
     ) -> None:
         super().__init__()
 
         self._recorder = audio_recorder
         self._capture_repository = capture_repository
+        self._session = session
         self._state = AppState.READY
-        self._active_project_id: int | None = None
 
     @Slot()
     def handle_hotkey_pressed(self) -> None:
         if self._state is not AppState.READY:
             return
 
-        if self._active_project_id is None:
+        if self._session.active_project_id is None:
             self.error_occurred.emit("Select a project before recording.")
             return
 
@@ -83,14 +86,13 @@ class CaptureController(QObject):
 
         storage_error: str | None = None
 
-        if self._active_project_id is None:
+        project_id = self._session.active_project_id
+
+        if project_id is None:
             storage_error = "There is no active project."
         else:
             try:
-                self._capture_repository.create(
-                    self._active_project_id,
-                    transcript,
-                )
+                self._capture_repository.create(project_id, transcript)
             except CaptureStorageError as error:
                 storage_error = str(error)
 
@@ -111,10 +113,6 @@ class CaptureController(QObject):
 
         self._change_emit_state(AppState.READY)
         self.error_occurred.emit(message)
-
-    @Slot(object)
-    def set_active_project(self, project: Project | None) -> None:
-        self._active_project_id = project.id if project is not None else None
 
     def _change_emit_state(self, state: AppState) -> None:
         """
