@@ -7,10 +7,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
     QMessageBox,
+    QListWidget,
 )
 
 
-from devsnap.entities import Project
+from devsnap.entities import Project, Capture
 from devsnap.controllers.capture_controller import AppState
 from devsnap.ui.project_sidebar import ProjectSidebar
 
@@ -37,10 +38,17 @@ class MainWindow(QWidget):
             placeholderText="Transcript will appear here",
         )
 
+        self._captures_list = QListWidget()
+        self._captures_list.setWordWrap(True)
+
+        self._captures_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+
         content_layout = QVBoxLayout()
         content_layout.addWidget(self._active_project_label)
         content_layout.addWidget(self._status_label)
         content_layout.addWidget(self._transcript_box)
+        content_layout.addWidget(QLabel("Saved captures"))
+        content_layout.addWidget(self._captures_list, 1)
 
         root_layout = QHBoxLayout(self)
         root_layout.addWidget(self.project_sidebar, 1)
@@ -76,6 +84,13 @@ class MainWindow(QWidget):
     @Slot(str)
     def show_storage_error(self, message: str) -> None:
         QMessageBox.warning(self, "Transcript not saved", message)
+
+    @Slot(object)
+    def show_captures(self, captures: list[Capture]) -> None:
+        self._captures_list.clear()
+
+        for capture in captures:
+            self._captures_list.addItem(capture.transcript)
 
     # Qt's method overridden
     def closeEvent(self, event: QCloseEvent) -> None:
