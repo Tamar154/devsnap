@@ -69,3 +69,6 @@ class CaptureRepository:
             )
             for row in rows
         ]
+
+
+# Please give me a clear list of files we need to change, in what order, and why.

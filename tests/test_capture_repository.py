@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from devsnap.database import Database
+from devsnap.storage.database import Database
 from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,

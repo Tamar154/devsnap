@@ -1,4 +1,5 @@
 from enum import Enum, auto
+import numpy as np
 
 from PySide6.QtCore import QObject, Signal, Slot
 
@@ -6,8 +7,8 @@ from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
 )
-from devsnap.audio_recorder import AudioRecorder, SAMPLE_RATE
-from devsnap.entities import Project
+from devsnap.audio.audio_recorder import AudioRecorder, SAMPLE_RATE
+from devsnap.session_state import SessionState
 
 MIN_RECORDING_DURATION_SECONDS = 0.5
 
@@ -26,76 +27,59 @@ class CaptureController(QObject):
     storage_error_occurred = Signal(str)
 
     def __init__(
-        self, audio_recorder: AudioRecorder, capture_repository: CaptureRepository
+        self,
+        audio_recorder: AudioRecorder,
+        capture_repository: CaptureRepository,
+        session: SessionState,
     ) -> None:
         super().__init__()
 
         self._recorder = audio_recorder
         self._capture_repository = capture_repository
+        self._session = session
         self._state = AppState.READY
-        self._active_project_id: int | None = None
 
     @Slot()
-    def handle_hotkey_pressed(self) -> None:
+    def start_recording(self) -> None:
         if self._state is not AppState.READY:
             return
 
-        if self._active_project_id is None:
+        if self._session.active_project_id is None:
             self.error_occurred.emit("Select a project before recording.")
             return
 
         self._recorder.start()
-        self._change_emit_state(AppState.RECORDING)
+        self._change_state(AppState.RECORDING)
 
     @Slot()
-    def handle_hotkey_released(self) -> None:
+    def stop_recording(self) -> None:
         if self._state is not AppState.RECORDING:
             return
 
         waveform = self._recorder.stop()
 
-        # Empty waveform
-        if waveform.size == 0:
-            self._change_emit_state(AppState.READY)
-            self.error_occurred.emit("No audio was captured")
+        error = self._validate_recording(waveform)
+
+        if error is not None:
+            self._fail_capture(error)
             return
 
-        # Waveform's duration is too short
-        duration_seconds = waveform.size / SAMPLE_RATE
-        if duration_seconds < MIN_RECORDING_DURATION_SECONDS:
-            self._change_emit_state(AppState.READY)
-            self.error_occurred.emit("Audio was too short.")
-            return
-
-        self._change_emit_state(AppState.TRANSCRIBING)
-
+        self._change_state(AppState.TRANSCRIBING)
         self.transcription_requested.emit(waveform)
 
     @Slot(str)
-    def handle_transcription_completed(self, transcript: str) -> None:
+    def on_transcription_completed(self, transcript: str) -> None:
         if self._state is not AppState.TRANSCRIBING:
             return
 
         if not transcript.strip():
-            self._change_emit_state(AppState.READY)
-            self.error_occurred.emit("No speech was recognized.")
+            self._fail_capture("No speech was recognized.")
             return
 
-        storage_error: str | None = None
-
-        if self._active_project_id is None:
-            storage_error = "There is no active project."
-        else:
-            try:
-                self._capture_repository.create(
-                    self._active_project_id,
-                    transcript,
-                )
-            except CaptureStorageError as error:
-                storage_error = str(error)
+        storage_error = self._save_capture(transcript)
 
         self.transcript_ready.emit(transcript)
-        self._change_emit_state(AppState.READY)
+        self._change_state(AppState.READY)
 
         if storage_error is not None:
             self.storage_error_occurred.emit(
@@ -105,20 +89,44 @@ class CaptureController(QObject):
             )
 
     @Slot(str)
-    def handle_transcription_failed(self, message: str) -> None:
+    def on_transcription_failed(self, message: str) -> None:
         if self._state is not AppState.TRANSCRIBING:
             return
 
-        self._change_emit_state(AppState.READY)
-        self.error_occurred.emit(message)
+        self._fail_capture(message)
 
-    @Slot(object)
-    def set_active_project(self, project: Project | None) -> None:
-        self._active_project_id = project.id if project is not None else None
-
-    def _change_emit_state(self, state: AppState) -> None:
+    def _change_state(self, state: AppState) -> None:
         """
         Updates the current state and emits the change.
         """
         self._state = state
         self.state_changed.emit(self._state)
+
+    def _validate_recording(self, waveform: np.ndarray) -> str | None:
+        """Determines whether the recorded audio is valid"""
+        if waveform.size == 0:
+            return "No audio was captured."
+
+        duration_seconds = waveform.size / SAMPLE_RATE
+
+        if duration_seconds < MIN_RECORDING_DURATION_SECONDS:
+            return "Audio was too short."
+
+        return None
+
+    def _fail_capture(self, message: str) -> None:
+        self._change_state(AppState.READY)
+        self.error_occurred.emit(message)
+
+    def _save_capture(self, transcript: str) -> str | None:
+        project_id = self._session.active_project_id
+
+        if project_id is None:
+            return "There is no active project."
+
+        try:
+            self._capture_repository.create(project_id, transcript)
+        except CaptureStorageError as error:
+            return str(error)
+
+        return None
