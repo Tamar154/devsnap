@@ -89,6 +89,8 @@ class CaptureController(QObject):
                 "The transcript was not saved. "
                 "It is still displayed; copy it before recording again or closing DevSnap."
             )
+        else:
+            self.load_captures()
 
     @Slot(str)
     def on_transcription_failed(self, message: str) -> None:
