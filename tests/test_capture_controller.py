@@ -107,8 +107,8 @@ def begin_transcription(
         id=project_id,
         name="DevSnap",
     )
-    controller.handle_hotkey_pressed()
-    controller.handle_hotkey_released()
+    controller.start_recording()
+    controller.stop_recording()
 
 
 def test_recording_requires_active_project(
@@ -117,8 +117,8 @@ def test_recording_requires_active_project(
     repository: Mock,
     events: CaptureEvents,
 ) -> None:
-    controller.handle_hotkey_pressed()
-    controller.handle_hotkey_released()
+    controller.start_recording()
+    controller.stop_recording()
 
     assert recorder.start_count == 0
     assert recorder.stop_count == 0
@@ -138,7 +138,7 @@ def test_clearing_active_project_blocks_recording(
     session.active_project = Project(id=7, name="DevSnap")
     session.active_project = None
 
-    controller.handle_hotkey_pressed()
+    controller.start_recording()
 
     assert recorder.start_count == 0
     assert len(events.errors) == 1
@@ -200,7 +200,7 @@ def test_successful_transcription_saves_before_ready(
 
     repository.create.side_effect = record_save
 
-    controller.handle_transcription_completed("  Check the login handler.\n")
+    controller.on_transcription_completed("  Check the login handler.\n")
 
     repository.create.assert_called_once_with(
         42,
@@ -225,7 +225,7 @@ def test_failed_save_preserves_transcript_and_reports_warning(
         "Could not save the transcript."
     )
 
-    controller.handle_transcription_completed("Keep this thought.")
+    controller.on_transcription_completed("Keep this thought.")
 
     repository.create.assert_called_once_with(7, "Keep this thought.")
     assert events.transcripts == ["Keep this thought."]
@@ -250,7 +250,7 @@ def test_blank_transcription_is_not_saved(
 ) -> None:
     begin_transcription(controller, session)
 
-    controller.handle_transcription_completed(transcript)
+    controller.on_transcription_completed(transcript)
 
     repository.create.assert_not_called()
     assert events.transcripts == []
@@ -271,7 +271,7 @@ def test_missing_project_at_completion_preserves_transcript(
     # this through normal user interaction.
     session.active_project = None
 
-    controller.handle_transcription_completed("Keep this thought.")
+    controller.on_transcription_completed("Keep this thought.")
 
     repository.create.assert_not_called()
     assert events.transcripts == ["Keep this thought."]
@@ -288,7 +288,7 @@ def test_transcription_failure_does_not_save(
 ) -> None:
     begin_transcription(controller, session)
 
-    controller.handle_transcription_failed("Transcription failed.")
+    controller.on_transcription_failed("Transcription failed.")
 
     repository.create.assert_not_called()
     assert events.transcripts == []
@@ -302,7 +302,7 @@ def test_completion_while_ready_is_ignored(
     repository: Mock,
     events: CaptureEvents,
 ) -> None:
-    controller.handle_transcription_completed("Unexpected result")
+    controller.on_transcription_completed("Unexpected result")
 
     repository.create.assert_not_called()
     assert events.transcripts == []
@@ -319,8 +319,8 @@ def test_duplicate_completion_does_not_save_twice(
 ) -> None:
     begin_transcription(controller, session)
 
-    controller.handle_transcription_completed("One thought")
-    controller.handle_transcription_completed("One thought")
+    controller.on_transcription_completed("One thought")
+    controller.on_transcription_completed("One thought")
 
     repository.create.assert_called_once_with(7, "One thought")
     assert events.transcripts == ["One thought"]
@@ -334,8 +334,8 @@ def test_hotkey_is_ignored_during_transcription(
 ) -> None:
     begin_transcription(controller, session)
 
-    controller.handle_hotkey_pressed()
-    controller.handle_hotkey_released()
+    controller.start_recording()
+    controller.stop_recording()
 
     assert recorder.start_count == 1
     assert recorder.stop_count == 1
@@ -354,14 +354,14 @@ def test_recording_can_resume_after_storage_failure(
 
     repository.create.side_effect = CaptureStorageError("Save failed")
 
-    controller.handle_transcription_completed("First thought")
+    controller.on_transcription_completed("First thought")
 
     repository.create.side_effect = None
     repository.create.reset_mock()
 
-    controller.handle_hotkey_pressed()
-    controller.handle_hotkey_released()
-    controller.handle_transcription_completed("Second thought")
+    controller.start_recording()
+    controller.stop_recording()
+    controller.on_transcription_completed("Second thought")
 
     assert recorder.start_count == 2
     assert recorder.stop_count == 2

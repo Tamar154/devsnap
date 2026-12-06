@@ -19,15 +19,15 @@ def connect_capture_flow(
     """Connect recording, transcription and capture feedback"""
 
     # User input: start and stop recording
-    hotkey.pressed.connect(controller.handle_hotkey_pressed)
-    hotkey.released.connect(controller.handle_hotkey_released)
+    hotkey.pressed.connect(controller.start_recording)
+    hotkey.released.connect(controller.stop_recording)
 
     # Background processing: send audio to the worker
     controller.transcription_requested.connect(worker.transcribe)
 
     # Background processing: receive transcription results
-    worker.completed.connect(controller.handle_transcription_completed)
-    worker.failed.connect(controller.handle_transcription_failed)
+    worker.completed.connect(controller.on_transcription_completed)
+    worker.failed.connect(controller.on_transcription_failed)
 
     # UI feedback: display capture state and results
     controller.state_changed.connect(window.show_state)

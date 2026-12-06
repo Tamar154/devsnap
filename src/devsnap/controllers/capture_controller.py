@@ -39,7 +39,7 @@ class CaptureController(QObject):
         self._state = AppState.READY
 
     @Slot()
-    def handle_hotkey_pressed(self) -> None:
+    def start_recording(self) -> None:
         if self._state is not AppState.READY:
             return
 
@@ -48,10 +48,10 @@ class CaptureController(QObject):
             return
 
         self._recorder.start()
-        self._change_emit_state(AppState.RECORDING)
+        self._change_state(AppState.RECORDING)
 
     @Slot()
-    def handle_hotkey_released(self) -> None:
+    def stop_recording(self) -> None:
         if self._state is not AppState.RECORDING:
             return
 
@@ -59,28 +59,28 @@ class CaptureController(QObject):
 
         # Empty waveform
         if waveform.size == 0:
-            self._change_emit_state(AppState.READY)
+            self._change_state(AppState.READY)
             self.error_occurred.emit("No audio was captured")
             return
 
         # Waveform's duration is too short
         duration_seconds = waveform.size / SAMPLE_RATE
         if duration_seconds < MIN_RECORDING_DURATION_SECONDS:
-            self._change_emit_state(AppState.READY)
+            self._change_state(AppState.READY)
             self.error_occurred.emit("Audio was too short.")
             return
 
-        self._change_emit_state(AppState.TRANSCRIBING)
+        self._change_state(AppState.TRANSCRIBING)
 
         self.transcription_requested.emit(waveform)
 
     @Slot(str)
-    def handle_transcription_completed(self, transcript: str) -> None:
+    def on_transcription_completed(self, transcript: str) -> None:
         if self._state is not AppState.TRANSCRIBING:
             return
 
         if not transcript.strip():
-            self._change_emit_state(AppState.READY)
+            self._change_state(AppState.READY)
             self.error_occurred.emit("No speech was recognized.")
             return
 
@@ -97,7 +97,7 @@ class CaptureController(QObject):
                 storage_error = str(error)
 
         self.transcript_ready.emit(transcript)
-        self._change_emit_state(AppState.READY)
+        self._change_state(AppState.READY)
 
         if storage_error is not None:
             self.storage_error_occurred.emit(
@@ -107,14 +107,14 @@ class CaptureController(QObject):
             )
 
     @Slot(str)
-    def handle_transcription_failed(self, message: str) -> None:
+    def on_transcription_failed(self, message: str) -> None:
         if self._state is not AppState.TRANSCRIBING:
             return
 
-        self._change_emit_state(AppState.READY)
+        self._change_state(AppState.READY)
         self.error_occurred.emit(message)
 
-    def _change_emit_state(self, state: AppState) -> None:
+    def _change_state(self, state: AppState) -> None:
         """
         Updates the current state and emits the change.
         """
