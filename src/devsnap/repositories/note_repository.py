@@ -2,6 +2,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from devsnap.entities import Note, NoteCategory, NotePriority
+from devsnap.extraction.note_extractor import ExtractedNote
 
 
 class NoteStorageError(Exception):
@@ -12,57 +13,23 @@ class NoteRepository:
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
 
-    def create(
-        self,
-        capture_id: int,
-        content: str,
-        category: NoteCategory,
-        priority: NotePriority,
-    ) -> Note:
-        if not content.strip():
-            raise ValueError("Content should not be empty")
-
-        created_at = datetime.now(timezone.utc)
+    def create_many(
+        self, capture_id: int, extracted_notes: list[ExtractedNote]
+    ) -> list[Note]:
+        created_notes: list[Note] = []
 
         try:
-            cursor = self._connection.execute(
-                """
-                INSERT INTO notes (capture_id, content, category, priority, is_done, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    capture_id,
-                    content,
-                    category.value,
-                    priority.value,
-                    False,
-                    created_at.isoformat(),
-                ),
-            )
-
-            note_id = cursor.lastrowid
-
-            if note_id is None:
-                raise RuntimeError("Note was created without an ID")
+            for note in extracted_notes:
+                created = self._insert_note(capture_id, note)
+                created_notes.append(created)
 
             self._connection.commit()
 
-        except sqlite3.Error as error:
+        except (sqlite3.Error, RuntimeError, ValueError) as error:
             self._connection.rollback()
-            raise NoteStorageError("Could not save the note.") from error
-        except RuntimeError:
-            self._connection.rollback()
-            raise
+            raise NoteStorageError("Could not save notes.") from error
 
-        return Note(
-            id=note_id,
-            capture_id=capture_id,
-            content=content,
-            category=category,
-            priority=priority,
-            is_done=False,
-            created_at=created_at,
-        )
+        return created_notes
 
     def list_by_project(self, project_id: int) -> list[Note]:
         cursor = self._connection.execute(
@@ -97,3 +64,40 @@ class NoteRepository:
             )
             for row in rows
         ]
+
+    def _insert_note(self, capture_id: int, note: ExtractedNote) -> Note:
+
+        if not note.content.strip():
+            raise ValueError("Content should not be empty")
+
+        created_at = datetime.now(timezone.utc)
+
+        cursor = self._connection.execute(
+            """
+            INSERT INTO notes (capture_id, content, category, priority, is_done, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                capture_id,
+                note.content,
+                note.category.value,
+                note.priority.value,
+                False,
+                created_at.isoformat(),
+            ),
+        )
+
+        note_id = cursor.lastrowid
+
+        if note_id is None:
+            raise RuntimeError("Note was created without an ID")
+
+        return Note(
+            id=note_id,
+            capture_id=capture_id,
+            content=note.content,
+            category=note.category,
+            priority=note.priority,
+            is_done=False,
+            created_at=created_at,
+        )
