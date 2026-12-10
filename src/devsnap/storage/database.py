@@ -17,6 +17,7 @@ class Database:
         self._connection.close()
 
     def _initialize_schema(self) -> None:
+        # Create "projects" table
         self._connection.execute("""
             CREATE TABLE IF NOT EXISTS projects (
                 id INTEGER PRIMARY KEY, 
@@ -24,6 +25,7 @@ class Database:
             )
         """)
 
+        # Create "captures" table
         self._connection.execute("""
             CREATE TABLE IF NOT EXISTS captures (
                 id INTEGER PRIMARY KEY,
@@ -33,12 +35,39 @@ class Database:
                 FOREIGN KEY (project_id)
                     REFERENCES projects(id)
                     ON DELETE CASCADE
-                )
+            )
+        """)
+
+        # Create "notes" table
+        self._connection.execute("""
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY,
+                capture_id INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                category TEXT NOT NULL CHECK (
+                    category IN ('bug', 'edge_case', 'idea', 'task', 'question')
+                ),
+                priority TEXT NOT NULL CHECK (
+                    priority IN ('low', 'medium', 'high')
+                ),
+                is_done INTEGER NOT NULL DEFAULT FALSE CHECK (
+                    is_done IN (FALSE, TRUE)
+                ),
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (capture_id)
+                    REFERENCES captures(id)
+                    ON DELETE CASCADE
+            )
         """)
 
         self._connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_captures_project_id
             ON captures(project_id)
+        """)
+
+        self._connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_notes_capture_id
+            ON notes(capture_id)
         """)
 
         self._connection.commit()
