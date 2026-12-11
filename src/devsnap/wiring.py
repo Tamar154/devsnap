@@ -6,6 +6,7 @@ from devsnap.controllers.capture_controller import CaptureController
 from devsnap.controllers.project_controller import ProjectController
 from devsnap.input.hotkey import HotKeyListener
 from devsnap.transcription.transcription_worker import TranscriptionWorker
+from devsnap.extraction.extraction_worker import ExtractionWorker
 from devsnap.ui.main_window import MainWindow
 from devsnap.ui.project_sidebar import ProjectSidebar
 
@@ -13,7 +14,8 @@ from devsnap.ui.project_sidebar import ProjectSidebar
 def connect_capture_flow(
     hotkey: HotKeyListener,
     controller: CaptureController,
-    worker: TranscriptionWorker,
+    transcription_worker: TranscriptionWorker,
+    extraction_worker: ExtractionWorker,
     window: MainWindow,
 ) -> None:
     """Connect recording, transcription and capture feedback"""
@@ -23,11 +25,18 @@ def connect_capture_flow(
     hotkey.released.connect(controller.stop_recording)
 
     # Background processing: send audio to the worker
-    controller.transcription_requested.connect(worker.transcribe)
+    controller.transcription_requested.connect(transcription_worker.transcribe)
 
     # Background processing: receive transcription results
-    worker.completed.connect(controller.on_transcription_completed)
-    worker.failed.connect(controller.on_transcription_failed)
+    transcription_worker.completed.connect(controller.on_transcription_completed)
+    transcription_worker.failed.connect(controller.on_transcription_failed)
+
+    # Background processing: send transcript to the note extraction woker
+    controller.extraction_requested.connect(extraction_worker.extract)
+
+    # Background processing: receive note extraction results
+    extraction_worker.completed.connect(controller.on_extraction_completed)
+    extraction_worker.failed.connect(controller.on_extraction_failed)
 
     # UI feedback: display capture state and results
     controller.state_changed.connect(window.show_state)

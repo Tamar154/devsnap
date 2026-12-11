@@ -19,6 +19,7 @@ STATUS_TEXT = {
     AppState.READY: "🟢 Ready",
     AppState.RECORDING: "🔴 Recording",
     AppState.TRANSCRIBING: "🟡 Transcribing",
+    AppState.EXTRACTING: "Extracting notes ...",
 }
 
 

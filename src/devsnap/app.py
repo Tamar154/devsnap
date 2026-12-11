@@ -1,6 +1,9 @@
 import sys
 from pathlib import Path
 
+from groq import Groq
+from dotenv import load_dotenv
+
 from PySide6.QtCore import QThread, QStandardPaths
 from PySide6.QtWidgets import QApplication
 
@@ -12,10 +15,13 @@ from devsnap.input.hotkey import HotKeyListener
 from devsnap.ui.main_window import MainWindow
 from devsnap.transcription.transcriber import Transcriber
 from devsnap.transcription.transcription_worker import TranscriptionWorker
+from devsnap.extraction.extraction_worker import ExtractionWorker
+from devsnap.extraction.note_extractor import NoteExtractor
 from devsnap.storage.database import Database
 from devsnap.controllers.project_controller import ProjectController
 from devsnap.repositories.project_repository import ProjectRepository
 from devsnap.repositories.capture_repository import CaptureRepository
+from devsnap.repositories.note_repository import NoteRepository
 from devsnap.session_state import SessionState
 from devsnap.wiring import (
     connect_capture_flow,
@@ -48,12 +54,13 @@ class DevSnapApplication:
         )
 
         self.capture_repository = CaptureRepository(self.database.connection)
+        self.note_repository = NoteRepository(self.database.connection)
 
         self.window = MainWindow()
 
         self.recorder = AudioRecorder()
         self.capture_controller = CaptureController(
-            self.recorder, self.capture_repository, self.session
+            self.recorder, self.capture_repository, self.note_repository, self.session
         )
         self.hotkey = HotKeyListener()
 
@@ -61,13 +68,21 @@ class DevSnapApplication:
         self.transcription_worker = TranscriptionWorker(Transcriber())
         self.transcription_worker.moveToThread(self.transcription_thread)
 
+        load_dotenv()
+        self.groq_client = Groq()
+        self.note_extractor = NoteExtractor(self.groq_client)
+        self.extraction_worker = ExtractionWorker(self.note_extractor)
+        self.extraction_thread = QThread()
+        self.extraction_worker.moveToThread(self.extraction_thread)
+
         self._connect_signals()
 
     def _connect_signals(self) -> None:
         connect_capture_flow(
             hotkey=self.hotkey,
             controller=self.capture_controller,
-            worker=self.transcription_worker,
+            transcription_worker=self.transcription_worker,
+            extraction_worker=self.extraction_worker,
             window=self.window,
         )
 
@@ -83,6 +98,7 @@ class DevSnapApplication:
 
     def run(self) -> int:
         self.transcription_thread.start()
+        self.extraction_thread.start()
         self.hotkey.start()
         self.project_controller.load_projects()
 
@@ -99,6 +115,9 @@ class DevSnapApplication:
         self.recorder.close()
         self.transcription_thread.quit()
         self.transcription_thread.wait()
+        self.extraction_thread.quit()
+        self.extraction_thread.wait()
+        self.groq_client.close()
 
 
 def main() -> None:

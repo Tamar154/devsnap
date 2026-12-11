@@ -15,6 +15,7 @@ class ExtractionWorker(QObject):
 
     @Slot(object)
     def extract(self, capture: Capture) -> None:
+        print("Extraction worker reached")
         try:
             extracted_notes = self._extractor.extract(capture.transcript)
         except Exception as error:
