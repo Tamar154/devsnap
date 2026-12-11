@@ -19,6 +19,7 @@ STATUS_TEXT = {
     AppState.READY: "🟢 Ready",
     AppState.RECORDING: "🔴 Recording",
     AppState.TRANSCRIBING: "🟡 Transcribing",
+    AppState.EXTRACTING: "Extracting notes ...",
 }
 
 
@@ -99,9 +100,9 @@ class MainWindow(QWidget):
 
             QMessageBox.information(
                 self,
-                "Capture in progress",
-                "Please finish recording and wait for transcription "
-                "and saving to complete before closing DevSnap.",
+                "Processing in progress",
+                "Please wait for the current recording and processing "
+                "to complete before closing DevSnap.",
             )
             return
 
