@@ -14,6 +14,7 @@ from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
 )
+from devsnap.repositories.note_repository import NoteRepository
 from devsnap.session_state import SessionState
 
 
@@ -83,11 +84,11 @@ def controller(
     repository: Mock,
     session: SessionState,
 ) -> CaptureController:
-    # The fake supplies the recorder methods used by this controller.
     return CaptureController(
-        recorder,  # type: ignore[arg-type]
-        repository,
-        session,
+        audio_recorder=recorder,  # type: ignore[arg-type]
+        capture_repository=repository,
+        note_repository=Mock(spec=NoteRepository),
+        session=session,
     )
 
 
@@ -214,7 +215,7 @@ def test_successful_transcription_saves_before_ready(
         "  Check the login handler.\n",
     )
     assert events.transcripts == ["  Check the login handler.\n"]
-    assert events.order == ["save", "transcript", "READY"]
+    assert events.order == ["save", "transcript", "EXTRACTING"]
     assert events.errors == []
     assert events.storage_errors == []
 
@@ -380,7 +381,7 @@ def test_recording_can_resume_after_storage_failure(
         "First thought",
         "Second thought",
     ]
-    assert events.states[-1] == AppState.READY
+    assert events.states[-1] == AppState.EXTRACTING
 
 
 def test_load_captures_for_active_project(
@@ -452,4 +453,4 @@ def test_successful_transcription_refreshes_captures(
     repository.list_by_project.assert_called_once_with(7)
 
     assert events.captures == [[capture]]
-    assert events.states[-1] == AppState.READY
+    assert events.states[-1] == AppState.EXTRACTING
