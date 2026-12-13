@@ -59,7 +59,7 @@ class DevSnapApplication:
         self.window = MainWindow()
 
         self.recorder = AudioRecorder()
-        self.capture_controller = ProcessingController(
+        self.processing_controller = ProcessingController(
             self.recorder, self.capture_repository, self.note_repository, self.session
         )
         self.hotkey = HotKeyListener()
@@ -80,7 +80,7 @@ class DevSnapApplication:
     def _connect_signals(self) -> None:
         connect_capture_flow(
             hotkey=self.hotkey,
-            controller=self.capture_controller,
+            controller=self.processing_controller,
             transcription_worker=self.transcription_worker,
             extraction_worker=self.extraction_worker,
             window=self.window,
@@ -93,7 +93,7 @@ class DevSnapApplication:
         )
 
         connect_project_capture_flow(
-            projects=self.project_controller, captures=self.capture_controller
+            projects=self.project_controller, captures=self.processing_controller
         )
 
     def run(self) -> int:
