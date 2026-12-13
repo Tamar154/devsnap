@@ -63,6 +63,54 @@ class NoteRepository:
             for row in rows
         ]
 
+    # def update(
+    #     self,
+    #     note_id: int,
+    #     content: str | None = None,
+    #     category: NoteCategory | None = None,
+    #     priority: NotePriority | None = None,
+    # ) -> Note | None:
+    #     """
+    #     edit content
+    #     change category
+    #     change priority
+    #     """
+    #     raise NotImplementedError
+
+    def set_done(self, note_id: int, is_done: bool) -> bool:
+        try:
+            with self._connection:
+                cursor = self._connection.execute(
+                    """
+                    UPDATE notes
+                    SET is_done = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        is_done,
+                        note_id,
+                    ),
+                )
+        except sqlite3.Error as error:
+            raise NoteStorageError("Could not mark note's completion flag") from error
+
+        return cursor.rowcount > 0
+
+    def delete(self, note_id: int) -> bool:
+        try:
+            with self._connection:
+                cursor = self._connection.execute(
+                    """
+                    DELETE FROM notes
+                    WHERE id = ?
+                    """,
+                    (note_id,),
+                )
+        except sqlite3.Error as error:
+            raise NoteStorageError("Could not delete note.") from error
+
+        return cursor.rowcount > 0
+
     def _insert_note(self, capture_id: int, note: NoteDraft) -> Note:
 
         if not note.content.strip():
