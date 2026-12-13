@@ -6,6 +6,7 @@ import pytest
 
 from devsnap.audio.audio_recorder import AudioRecorder, SAMPLE_RATE
 from devsnap.controllers.processing_controller import AppState, ProcessingController
+from devsnap.controllers.note_controller import NoteController
 from devsnap.entities import Capture, Project, NoteCategory, NotePriority
 from devsnap.extraction.extraction_worker import ExtractionWorker
 from devsnap.extraction.note_extractor import (
@@ -80,10 +81,12 @@ def connected_flow(controller_setup):
     hotkey = Mock()
     transcription_worker = Mock()
     window = Mock()
+    note_controller = Mock(spec=NoteController)
 
     connect_capture_flow(
         hotkey=hotkey,
-        controller=controller,
+        processing_controller=controller,
+        note_controller=note_controller,
         transcription_worker=transcription_worker,
         extraction_worker=extraction_worker,
         window=window,
