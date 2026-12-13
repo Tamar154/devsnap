@@ -63,19 +63,33 @@ class NoteRepository:
             for row in rows
         ]
 
-    # def update(
-    #     self,
-    #     note_id: int,
-    #     content: str | None = None,
-    #     category: NoteCategory | None = None,
-    #     priority: NotePriority | None = None,
-    # ) -> Note | None:
-    #     """
-    #     edit content
-    #     change category
-    #     change priority
-    #     """
-    #     raise NotImplementedError
+    def update(self, note_id: int, draft: NoteDraft) -> bool:
+        try:
+            self._validate_draft(draft)
+
+            with self._connection:
+                cursor = self._connection.execute(
+                    """
+                    UPDATE notes
+                    SET content = ?,
+                        category = ?,
+                        priority = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        draft.content,
+                        draft.category.value,
+                        draft.priority.value,
+                        note_id,
+                    ),
+                )
+
+        except (sqlite3.Error, ValueError) as error:
+            raise NoteStorageError(
+                f"Could not update note with id: {note_id}"
+            ) from error
+
+        return cursor.rowcount > 0
 
     def set_done(self, note_id: int, is_done: bool) -> bool:
         try:
@@ -113,8 +127,7 @@ class NoteRepository:
 
     def _insert_note(self, capture_id: int, note: NoteDraft) -> Note:
 
-        if not note.content.strip():
-            raise ValueError("Content should not be empty")
+        self._validate_draft(note)
 
         created_at = datetime.now(timezone.utc)
 
@@ -147,3 +160,7 @@ class NoteRepository:
             is_done=False,
             created_at=created_at,
         )
+
+    def _validate_draft(self, draft: NoteDraft) -> None:
+        if not draft.content.strip():
+            raise ValueError("Content should not be empty")
