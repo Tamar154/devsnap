@@ -2,7 +2,7 @@ import json
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from groq import Groq, APIError
 
-from devsnap.entities import NoteCategory, NotePriority
+from devsnap.entities import NoteCategory, NoteDraft, NotePriority
 
 EXTRACTION_PROMPT = """
 Convert the transcript into atomic notes.
@@ -67,7 +67,7 @@ class NoteExtractor:
     def __init__(self, client: Groq) -> None:
         self._client = client
 
-    def extract(self, transcript: str) -> list[ExtractedNote]:
+    def extract(self, transcript: str) -> list[NoteDraft]:
         if not transcript.strip():
             raise ValueError("Transcript should not be empty")
 
@@ -103,11 +103,16 @@ class NoteExtractor:
 
         return self._parse_response(content)
 
-    def _parse_response(self, response: str) -> list[ExtractedNote]:
+    def _parse_response(self, response: str) -> list[NoteDraft]:
         try:
             data = json.loads(response)
             validated_response = ExtractionResponse.model_validate(data)
         except (json.JSONDecodeError, ValidationError) as error:
             raise NoteExtractionError("Invalid extraction response.") from error
 
-        return validated_response.notes
+        return [
+            NoteDraft(
+                content=note.content, category=note.category, priority=note.priority
+            )
+            for note in validated_response.notes
+        ]

@@ -10,8 +10,7 @@ from devsnap.repositories.capture_repository import (
 from devsnap.repositories.note_repository import NoteRepository, NoteStorageError
 from devsnap.audio.audio_recorder import AudioRecorder, SAMPLE_RATE
 from devsnap.session_state import SessionState
-from devsnap.entities import Capture
-from devsnap.extraction.note_extractor import ExtractedNote
+from devsnap.entities import Capture, NoteDraft
 
 MIN_RECORDING_DURATION_SECONDS = 0.5
 
@@ -23,7 +22,7 @@ class AppState(Enum):
     EXTRACTING = auto()
 
 
-class CaptureController(QObject):
+class ProcessingController(QObject):
     state_changed = Signal(object)
     transcription_requested = Signal(object)  # carries the waveform to the worker
     transcript_ready = Signal(str)  # carries completed text to the UI
@@ -108,9 +107,7 @@ class CaptureController(QObject):
         self._fail_processing(message)
 
     @Slot(int, object)
-    def on_extraction_completed(
-        self, capture_id: int, notes: list[ExtractedNote]
-    ) -> None:
+    def on_extraction_completed(self, capture_id: int, notes: list[NoteDraft]) -> None:
         if self._state is not AppState.EXTRACTING:
             return
 

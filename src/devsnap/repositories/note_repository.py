@@ -2,7 +2,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from devsnap.entities import Note, NoteCategory, NotePriority
-from devsnap.extraction.note_extractor import ExtractedNote
+from devsnap.entities import NoteDraft
 
 
 class NoteStorageError(Exception):
@@ -13,13 +13,11 @@ class NoteRepository:
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
 
-    def create_many(
-        self, capture_id: int, extracted_notes: list[ExtractedNote]
-    ) -> list[Note]:
+    def create_many(self, capture_id: int, drafts: list[NoteDraft]) -> list[Note]:
         created_notes: list[Note] = []
 
         try:
-            for note in extracted_notes:
+            for note in drafts:
                 created = self._insert_note(capture_id, note)
                 created_notes.append(created)
 
@@ -65,7 +63,7 @@ class NoteRepository:
             for row in rows
         ]
 
-    def _insert_note(self, capture_id: int, note: ExtractedNote) -> Note:
+    def _insert_note(self, capture_id: int, note: NoteDraft) -> Note:
 
         if not note.content.strip():
             raise ValueError("Content should not be empty")
