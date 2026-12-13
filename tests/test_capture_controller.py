@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 
 from devsnap.audio.audio_recorder import SAMPLE_RATE
-from devsnap.controllers.capture_controller import (
+from devsnap.controllers.processing_controller import (
     AppState,
-    CaptureController,
+    ProcessingController,
 )
 from devsnap.entities import Project, Capture
 from devsnap.repositories.capture_repository import (
@@ -83,8 +83,8 @@ def controller(
     recorder: FakeRecorder,
     repository: Mock,
     session: SessionState,
-) -> CaptureController:
-    return CaptureController(
+) -> ProcessingController:
+    return ProcessingController(
         audio_recorder=recorder,  # type: ignore[arg-type]
         capture_repository=repository,
         note_repository=Mock(spec=NoteRepository),
@@ -93,7 +93,7 @@ def controller(
 
 
 @pytest.fixture
-def events(controller: CaptureController) -> CaptureEvents:
+def events(controller: ProcessingController) -> CaptureEvents:
     recorded = CaptureEvents()
 
     controller.state_changed.connect(recorded.on_state)
@@ -107,7 +107,7 @@ def events(controller: CaptureController) -> CaptureEvents:
 
 
 def begin_transcription(
-    controller: CaptureController,
+    controller: ProcessingController,
     session: SessionState,
     project_id: int = 7,
 ) -> None:
@@ -120,7 +120,7 @@ def begin_transcription(
 
 
 def test_recording_requires_active_project(
-    controller: CaptureController,
+    controller: ProcessingController,
     recorder: FakeRecorder,
     repository: Mock,
     events: CaptureEvents,
@@ -138,7 +138,7 @@ def test_recording_requires_active_project(
 
 
 def test_clearing_active_project_blocks_recording(
-    controller: CaptureController,
+    controller: ProcessingController,
     recorder: FakeRecorder,
     events: CaptureEvents,
     session: SessionState,
@@ -153,7 +153,7 @@ def test_clearing_active_project_blocks_recording(
 
 
 def test_valid_recording_requests_transcription(
-    controller: CaptureController,
+    controller: ProcessingController,
     recorder: FakeRecorder,
     repository: Mock,
     events: CaptureEvents,
@@ -174,7 +174,7 @@ def test_valid_recording_requests_transcription(
 
 @pytest.mark.parametrize("sample_count", [0, SAMPLE_RATE // 4])
 def test_invalid_audio_returns_to_ready_without_saving(
-    controller: CaptureController,
+    controller: ProcessingController,
     recorder: FakeRecorder,
     repository: Mock,
     events: CaptureEvents,
@@ -195,7 +195,7 @@ def test_invalid_audio_returns_to_ready_without_saving(
 
 
 def test_successful_transcription_saves_before_ready(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
     session: SessionState,
@@ -221,7 +221,7 @@ def test_successful_transcription_saves_before_ready(
 
 
 def test_failed_save_preserves_transcript_and_reports_warning(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
     session: SessionState,
@@ -253,7 +253,7 @@ def test_failed_save_preserves_transcript_and_reports_warning(
 
 @pytest.mark.parametrize("transcript", ["", "   ", "\n\t"])
 def test_blank_transcription_is_not_saved(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
     transcript: str,
@@ -271,7 +271,7 @@ def test_blank_transcription_is_not_saved(
 
 
 def test_missing_project_at_completion_preserves_transcript(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
     session: SessionState,
@@ -292,7 +292,7 @@ def test_missing_project_at_completion_preserves_transcript(
 
 
 def test_transcription_failure_does_not_save(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
     session: SessionState,
@@ -309,7 +309,7 @@ def test_transcription_failure_does_not_save(
 
 
 def test_completion_while_ready_is_ignored(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
 ) -> None:
@@ -323,7 +323,7 @@ def test_completion_while_ready_is_ignored(
 
 
 def test_duplicate_completion_does_not_save_twice(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
     session: SessionState,
@@ -338,7 +338,7 @@ def test_duplicate_completion_does_not_save_twice(
 
 
 def test_hotkey_is_ignored_during_transcription(
-    controller: CaptureController,
+    controller: ProcessingController,
     recorder: FakeRecorder,
     events: CaptureEvents,
     session: SessionState,
@@ -355,7 +355,7 @@ def test_hotkey_is_ignored_during_transcription(
 
 
 def test_recording_can_resume_after_storage_failure(
-    controller: CaptureController,
+    controller: ProcessingController,
     recorder: FakeRecorder,
     repository: Mock,
     events: CaptureEvents,
@@ -385,7 +385,7 @@ def test_recording_can_resume_after_storage_failure(
 
 
 def test_load_captures_for_active_project(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
     session: SessionState,
@@ -416,7 +416,7 @@ def test_load_captures_for_active_project(
 
 
 def test_load_captures_without_active_project(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
     session: SessionState,
@@ -430,7 +430,7 @@ def test_load_captures_without_active_project(
 
 
 def test_successful_transcription_refreshes_captures(
-    controller: CaptureController,
+    controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
     session: SessionState,

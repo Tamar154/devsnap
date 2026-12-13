@@ -8,8 +8,8 @@ from PySide6.QtCore import QThread, QStandardPaths
 from PySide6.QtWidgets import QApplication
 
 from devsnap.audio.audio_recorder import AudioRecorder
-from devsnap.controllers.capture_controller import (
-    CaptureController,
+from devsnap.controllers.processing_controller import (
+    ProcessingController,
 )
 from devsnap.input.hotkey import HotKeyListener
 from devsnap.ui.main_window import MainWindow
@@ -59,7 +59,7 @@ class DevSnapApplication:
         self.window = MainWindow()
 
         self.recorder = AudioRecorder()
-        self.capture_controller = CaptureController(
+        self.capture_controller = ProcessingController(
             self.recorder, self.capture_repository, self.note_repository, self.session
         )
         self.hotkey = HotKeyListener()

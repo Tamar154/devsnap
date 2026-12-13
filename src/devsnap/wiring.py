@@ -2,7 +2,7 @@
 Responsible for connecting components
 """
 
-from devsnap.controllers.capture_controller import CaptureController
+from devsnap.controllers.processing_controller import ProcessingController
 from devsnap.controllers.project_controller import ProjectController
 from devsnap.input.hotkey import HotKeyListener
 from devsnap.transcription.transcription_worker import TranscriptionWorker
@@ -13,7 +13,7 @@ from devsnap.ui.project_sidebar import ProjectSidebar
 
 def connect_capture_flow(
     hotkey: HotKeyListener,
-    controller: CaptureController,
+    controller: ProcessingController,
     transcription_worker: TranscriptionWorker,
     extraction_worker: ExtractionWorker,
     window: MainWindow,
@@ -73,6 +73,6 @@ def connect_project_flow(
 
 
 def connect_project_capture_flow(
-    projects: ProjectController, captures: CaptureController
+    projects: ProjectController, captures: ProcessingController
 ) -> None:
     projects.active_project_changed.connect(captures.load_captures)

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from devsnap.audio.audio_recorder import AudioRecorder, SAMPLE_RATE
-from devsnap.controllers.capture_controller import AppState, CaptureController
+from devsnap.controllers.processing_controller import AppState, ProcessingController
 from devsnap.entities import Capture, Project, NoteCategory, NotePriority
 from devsnap.extraction.extraction_worker import ExtractionWorker
 from devsnap.extraction.note_extractor import (
@@ -60,7 +60,7 @@ def controller_setup(capture):
     session = SessionState()
     session.active_project = Project(id=1, name="Test project")
 
-    controller = CaptureController(
+    controller = ProcessingController(
         audio_recorder=recorder,
         capture_repository=capture_repository,
         note_repository=note_repository,
