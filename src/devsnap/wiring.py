@@ -2,6 +2,7 @@
 Responsible for connecting components
 """
 
+from devsnap.controllers.note_controller import NoteController
 from devsnap.controllers.processing_controller import ProcessingController
 from devsnap.controllers.project_controller import ProjectController
 from devsnap.input.hotkey import HotKeyListener
@@ -13,7 +14,8 @@ from devsnap.ui.project_sidebar import ProjectSidebar
 
 def connect_capture_flow(
     hotkey: HotKeyListener,
-    controller: ProcessingController,
+    processing_controller: ProcessingController,
+    note_controller: NoteController,
     transcription_worker: TranscriptionWorker,
     extraction_worker: ExtractionWorker,
     window: MainWindow,
@@ -21,33 +23,38 @@ def connect_capture_flow(
     """Connect recording, transcription and capture feedback"""
 
     # User input: start and stop recording
-    hotkey.pressed.connect(controller.start_recording)
-    hotkey.released.connect(controller.stop_recording)
+    hotkey.pressed.connect(processing_controller.start_recording)
+    hotkey.released.connect(processing_controller.stop_recording)
 
     # Background processing: send audio to the worker
-    controller.transcription_requested.connect(transcription_worker.transcribe)
+    processing_controller.transcription_requested.connect(
+        transcription_worker.transcribe
+    )
 
     # Background processing: receive transcription results
-    transcription_worker.completed.connect(controller.on_transcription_completed)
-    transcription_worker.failed.connect(controller.on_transcription_failed)
+    transcription_worker.completed.connect(
+        processing_controller.on_transcription_completed
+    )
+    transcription_worker.failed.connect(processing_controller.on_transcription_failed)
 
     # Background processing: send transcript to the note extraction woker
-    controller.extraction_requested.connect(extraction_worker.extract)
+    processing_controller.extraction_requested.connect(extraction_worker.extract)
 
     # Background processing: receive note extraction results
-    extraction_worker.completed.connect(controller.on_extraction_completed)
-    extraction_worker.failed.connect(controller.on_extraction_failed)
+    extraction_worker.completed.connect(processing_controller.on_extraction_completed)
+    extraction_worker.failed.connect(processing_controller.on_extraction_failed)
 
     # UI feedback: display capture state and results
-    controller.state_changed.connect(window.show_state)
-    controller.transcript_ready.connect(window.show_transcript)
+    processing_controller.state_changed.connect(window.show_state)
+    processing_controller.transcript_ready.connect(window.show_transcript)
 
     # UI feedback: display capture and storage errors
-    controller.error_occurred.connect(window.show_error)
-    controller.storage_error_occurred.connect(window.show_storage_error)
+    processing_controller.error_occurred.connect(window.show_error)
+    processing_controller.storage_error_occurred.connect(window.show_storage_error)
 
-    # UI feedback: show saved transcripts
-    controller.captures_changed.connect(window.show_captures)
+    # UI feedback: show saved notes
+    note_controller.notes_changed.connect(window.show_notes)
+    processing_controller.notes_saved.connect(note_controller.load_notes)
 
 
 def connect_project_flow(
@@ -72,7 +79,7 @@ def connect_project_flow(
     controller.error_occurred.connect(window.show_project_error)
 
 
-def connect_project_capture_flow(
-    projects: ProjectController, captures: ProcessingController
+def connect_project_note_flow(
+    projects: ProjectController, note_controller: NoteController
 ) -> None:
-    projects.active_project_changed.connect(captures.load_captures)
+    projects.active_project_changed.connect(note_controller.load_notes)

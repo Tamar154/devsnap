@@ -28,8 +28,8 @@ class ProcessingController(QObject):
     transcript_ready = Signal(str)  # carries completed text to the UI
     error_occurred = Signal(str)  # carries an error message to the UI
     storage_error_occurred = Signal(str)
-    captures_changed = Signal(object)
     extraction_requested = Signal(object)
+    notes_saved = Signal()
 
     def __init__(
         self,
@@ -95,7 +95,6 @@ class ProcessingController(QObject):
             )
         else:
             self.transcript_ready.emit(transcript)
-            self.load_captures()
             self._change_state(AppState.EXTRACTING)
             self.extraction_requested.emit(capture)
 
@@ -120,6 +119,7 @@ class ProcessingController(QObject):
             )
         else:
             self._change_state(AppState.READY)
+            self.notes_saved.emit()
 
     @Slot(str)
     def on_extraction_failed(self, message: str) -> None:
@@ -160,14 +160,3 @@ class ProcessingController(QObject):
             raise CaptureStorageError("There is no active project.")
 
         return self._capture_repository.create(project_id, transcript)
-
-    @Slot()
-    def load_captures(self) -> None:
-        project_id = self._session.active_project_id
-
-        if project_id is None:
-            captures = []
-        else:
-            captures = self._capture_repository.list_by_project(project_id)
-
-        self.captures_changed.emit(captures)

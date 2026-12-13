@@ -8,6 +8,7 @@ from PySide6.QtCore import QThread, QStandardPaths
 from PySide6.QtWidgets import QApplication
 
 from devsnap.audio.audio_recorder import AudioRecorder
+from devsnap.controllers.note_controller import NoteController
 from devsnap.controllers.processing_controller import (
     ProcessingController,
 )
@@ -26,7 +27,7 @@ from devsnap.session_state import SessionState
 from devsnap.wiring import (
     connect_capture_flow,
     connect_project_flow,
-    connect_project_capture_flow,
+    connect_project_note_flow,
 )
 
 
@@ -48,21 +49,22 @@ class DevSnapApplication:
 
         self.session = SessionState()
 
-        self.project_repository = ProjectRepository(self.database.connection)
-        self.project_controller = ProjectController(
-            self.project_repository, self.session
-        )
-
-        self.capture_repository = CaptureRepository(self.database.connection)
-        self.note_repository = NoteRepository(self.database.connection)
-
         self.window = MainWindow()
 
         self.recorder = AudioRecorder()
+        self.hotkey = HotKeyListener()
+
+        self.project_repository = ProjectRepository(self.database.connection)
+        self.capture_repository = CaptureRepository(self.database.connection)
+        self.note_repository = NoteRepository(self.database.connection)
+
+        self.project_controller = ProjectController(
+            self.project_repository, self.session
+        )
         self.processing_controller = ProcessingController(
             self.recorder, self.capture_repository, self.note_repository, self.session
         )
-        self.hotkey = HotKeyListener()
+        self.note_controller = NoteController(self.note_repository, self.session)
 
         self.transcription_thread = QThread()
         self.transcription_worker = TranscriptionWorker(Transcriber())
@@ -80,7 +82,8 @@ class DevSnapApplication:
     def _connect_signals(self) -> None:
         connect_capture_flow(
             hotkey=self.hotkey,
-            controller=self.processing_controller,
+            processing_controller=self.processing_controller,
+            note_controller=self.note_controller,
             transcription_worker=self.transcription_worker,
             extraction_worker=self.extraction_worker,
             window=self.window,
@@ -92,8 +95,8 @@ class DevSnapApplication:
             window=self.window,
         )
 
-        connect_project_capture_flow(
-            projects=self.project_controller, captures=self.processing_controller
+        connect_project_note_flow(
+            projects=self.project_controller, note_controller=self.note_controller
         )
 
     def run(self) -> int:
