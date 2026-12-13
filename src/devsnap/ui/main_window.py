@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 
-from devsnap.entities import Project, Capture
+from devsnap.entities import Note, Project
 from devsnap.controllers.processing_controller import AppState
 from devsnap.ui.project_sidebar import ProjectSidebar
 
@@ -39,17 +39,17 @@ class MainWindow(QWidget):
             placeholderText="Transcript will appear here",
         )
 
-        self._captures_list = QListWidget()
-        self._captures_list.setWordWrap(True)
+        self._notes_list = QListWidget()
+        self._notes_list.setWordWrap(True)
 
-        self._captures_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self._notes_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
 
         content_layout = QVBoxLayout()
         content_layout.addWidget(self._active_project_label)
         content_layout.addWidget(self._status_label)
         content_layout.addWidget(self._transcript_box)
-        content_layout.addWidget(QLabel("Saved captures"))
-        content_layout.addWidget(self._captures_list, 1)
+        content_layout.addWidget(QLabel("Saved Notes"))
+        content_layout.addWidget(self._notes_list, 1)
 
         root_layout = QHBoxLayout(self)
         root_layout.addWidget(self.project_sidebar, 1)
@@ -87,11 +87,13 @@ class MainWindow(QWidget):
         QMessageBox.warning(self, "Transcript not saved", message)
 
     @Slot(object)
-    def show_captures(self, captures: list[Capture]) -> None:
-        self._captures_list.clear()
+    def show_notes(self, notes: list[Note]) -> None:
+        self._notes_list.clear()
 
-        for capture in captures:
-            self._captures_list.addItem(capture.transcript)
+        for note in notes:
+            self._notes_list.addItem(
+                f"[{note.category}] [{note.priority}] {note.content}"
+            )
 
     # Qt's method overridden
     def closeEvent(self, event: QCloseEvent) -> None:
