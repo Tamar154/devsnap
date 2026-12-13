@@ -14,6 +14,7 @@ from devsnap.extraction.note_extractor import (
     NoteExtractor,
     NoteExtractionError,
 )
+from devsnap.entities import NoteDraft
 
 
 @pytest.fixture
@@ -63,12 +64,12 @@ def test_extract_returns_structured_notes(
 
     assert len(notes) == 2
 
-    assert isinstance(notes[0], ExtractedNote)
+    assert isinstance(notes[0], NoteDraft)
     assert notes[0].content == "Fix login"
     assert notes[0].category is NoteCategory.BUG
     assert notes[0].priority is NotePriority.HIGH
 
-    assert isinstance(notes[1], ExtractedNote)
+    assert isinstance(notes[1], NoteDraft)
     assert notes[1].content == "Add dark mode"
     assert notes[1].category is NoteCategory.IDEA
     assert notes[1].priority is NotePriority.LOW

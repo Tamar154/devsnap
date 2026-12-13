@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from devsnap.entities import NoteCategory, NotePriority
-from devsnap.extraction.note_extractor import ExtractedNote
+from devsnap.entities import NoteDraft
 from devsnap.repositories.capture_repository import CaptureRepository
 from devsnap.repositories.note_repository import NoteRepository, NoteStorageError
 from devsnap.repositories.project_repository import ProjectRepository
@@ -46,7 +46,7 @@ def test_create_and_retrieve_note(
     project = projects.create("DevSnap")
     capture = captures.create(project.id, "Check the login handler")
 
-    extracted = ExtractedNote(
+    extracted = NoteDraft(
         content="Handle expired sessions.",
         category=NoteCategory.EDGE_CASE,
         priority=NotePriority.HIGH,
@@ -76,17 +76,17 @@ def test_create_many_saves_multiple_notes(
     capture = captures.create(project.id, "Multiple thoughts")
 
     extracted = [
-        ExtractedNote(
+        NoteDraft(
             content="Fix login",
             category=NoteCategory.BUG,
             priority=NotePriority.HIGH,
         ),
-        ExtractedNote(
+        NoteDraft(
             content="Add dark mode",
             category=NoteCategory.IDEA,
             priority=NotePriority.LOW,
         ),
-        ExtractedNote(
+        NoteDraft(
             content="Write repository tests",
             category=NoteCategory.TASK,
             priority=NotePriority.MEDIUM,
@@ -166,15 +166,11 @@ def test_create_many_rejects_blank_content(
     project = projects.create("DevSnap")
     capture = captures.create(project.id, "A thought")
 
-    extracted = ExtractedNote(
-        content="Valid content",
+    extracted = NoteDraft(
+        content=content,
         category=NoteCategory.IDEA,
         priority=NotePriority.LOW,
     )
-
-    # Assignment bypasses Pydantic validation by default.
-    # This tests the repository's defensive validation.
-    extracted.content = content
 
     with pytest.raises(NoteStorageError) as caught:
         notes.create_many(capture.id, [extracted])
@@ -215,7 +211,7 @@ def test_list_only_returns_requested_projects_notes(
     first_note = notes.create_many(
         first_capture.id,
         [
-            ExtractedNote(
+            NoteDraft(
                 content="First note",
                 category=NoteCategory.IDEA,
                 priority=NotePriority.LOW,
@@ -226,7 +222,7 @@ def test_list_only_returns_requested_projects_notes(
     second_note = notes.create_many(
         second_capture.id,
         [
-            ExtractedNote(
+            NoteDraft(
                 content="Second note",
                 category=NoteCategory.TASK,
                 priority=NotePriority.HIGH,
@@ -237,7 +233,7 @@ def test_list_only_returns_requested_projects_notes(
     third_note = notes.create_many(
         third_capture.id,
         [
-            ExtractedNote(
+            NoteDraft(
                 content="Third note",
                 category=NoteCategory.BUG,
                 priority=NotePriority.MEDIUM,
@@ -269,7 +265,7 @@ def test_list_orders_by_timestamp_newest_first(
         newer = notes.create_many(
             capture.id,
             [
-                ExtractedNote(
+                NoteDraft(
                     content="Newer note",
                     category=NoteCategory.TASK,
                     priority=NotePriority.HIGH,
@@ -282,7 +278,7 @@ def test_list_orders_by_timestamp_newest_first(
         older = notes.create_many(
             capture.id,
             [
-                ExtractedNote(
+                NoteDraft(
                     content="Older note",
                     category=NoteCategory.IDEA,
                     priority=NotePriority.LOW,
@@ -308,12 +304,12 @@ def test_list_uses_id_to_break_timestamp_ties(
         first, second = notes.create_many(
             capture.id,
             [
-                ExtractedNote(
+                NoteDraft(
                     content="First note",
                     category=NoteCategory.IDEA,
                     priority=NotePriority.LOW,
                 ),
-                ExtractedNote(
+                NoteDraft(
                     content="Second note",
                     category=NoteCategory.TASK,
                     priority=NotePriority.HIGH,
@@ -330,7 +326,7 @@ def test_create_many_rejects_unknown_capture_and_recovers(
     captures: CaptureRepository,
     notes: NoteRepository,
 ) -> None:
-    extracted = ExtractedNote(
+    extracted = NoteDraft(
         content="Orphan note",
         category=NoteCategory.IDEA,
         priority=NotePriority.LOW,
@@ -348,7 +344,7 @@ def test_create_many_rejects_unknown_capture_and_recovers(
     created = notes.create_many(
         capture.id,
         [
-            ExtractedNote(
+            NoteDraft(
                 content="Valid note",
                 category=NoteCategory.TASK,
                 priority=NotePriority.MEDIUM,
@@ -371,7 +367,7 @@ def test_create_many_rolls_back_on_partial_failure(
     existing = notes.create_many(
         capture.id,
         [
-            ExtractedNote(
+            NoteDraft(
                 content="Previously saved note",
                 category=NoteCategory.IDEA,
                 priority=NotePriority.LOW,
@@ -391,17 +387,17 @@ def test_create_many_rolls_back_on_partial_failure(
     database.connection.commit()
 
     extracted = [
-        ExtractedNote(
+        NoteDraft(
             content="First note",
             category=NoteCategory.BUG,
             priority=NotePriority.HIGH,
         ),
-        ExtractedNote(
+        NoteDraft(
             content="Fail this note",
             category=NoteCategory.TASK,
             priority=NotePriority.MEDIUM,
         ),
-        ExtractedNote(
+        NoteDraft(
             content="Third note",
             category=NoteCategory.IDEA,
             priority=NotePriority.LOW,
@@ -427,18 +423,17 @@ def test_create_many_recovers_after_failure(
     project = projects.create("DevSnap")
     capture = captures.create(project.id, "Multiple thoughts")
 
-    valid = ExtractedNote(
+    valid = NoteDraft(
         content="Valid note",
         category=NoteCategory.TASK,
         priority=NotePriority.MEDIUM,
     )
 
-    invalid = ExtractedNote(
-        content="Initially valid",
+    invalid = NoteDraft(
+        content="   ",
         category=NoteCategory.BUG,
         priority=NotePriority.HIGH,
     )
-    invalid.content = "   "
 
     with pytest.raises(NoteStorageError):
         notes.create_many(capture.id, [valid, invalid])
@@ -467,7 +462,7 @@ def test_delete_project_cascades_to_notes(
     deleted_note = notes.create_many(
         deleted_capture.id,
         [
-            ExtractedNote(
+            NoteDraft(
                 content="Delete this note",
                 category=NoteCategory.BUG,
                 priority=NotePriority.HIGH,
@@ -478,7 +473,7 @@ def test_delete_project_cascades_to_notes(
     kept_note = notes.create_many(
         kept_capture.id,
         [
-            ExtractedNote(
+            NoteDraft(
                 content="Keep this note",
                 category=NoteCategory.IDEA,
                 priority=NotePriority.LOW,
@@ -514,7 +509,7 @@ def test_note_survives_database_reopening(tmp_path: Path) -> None:
         created = notes.create_many(
             capture.id,
             [
-                ExtractedNote(
+                NoteDraft(
                     content="Remember this note",
                     category=NoteCategory.QUESTION,
                     priority=NotePriority.MEDIUM,

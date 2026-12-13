@@ -33,6 +33,10 @@ class NotePriority(StrEnum):
 
 @dataclass(frozen=True)
 class Note:
+    """
+    Represents a persisted note, including its ID, timestamp and completion status.
+    """
+
     id: int
     capture_id: int
     content: str
@@ -40,3 +44,14 @@ class Note:
     priority: NotePriority
     is_done: bool
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class NoteDraft:
+    """
+    Represents the data required to create a note
+    """
+
+    content: str
+    category: NoteCategory
+    priority: NotePriority
