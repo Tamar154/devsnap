@@ -25,7 +25,7 @@ from devsnap.repositories.capture_repository import CaptureRepository
 from devsnap.repositories.note_repository import NoteRepository
 from devsnap.session_state import SessionState
 from devsnap.wiring import (
-    connect_capture_flow,
+    connect_processing_flow,
     connect_project_flow,
     connect_project_note_flow,
 )
@@ -80,7 +80,7 @@ class DevSnapApplication:
         self._connect_signals()
 
     def _connect_signals(self) -> None:
-        connect_capture_flow(
+        connect_processing_flow(
             hotkey=self.hotkey,
             processing_controller=self.processing_controller,
             note_controller=self.note_controller,

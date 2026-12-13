@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 
-from devsnap.entities import Note, Project, Capture
+from devsnap.entities import Note, Project
 from devsnap.controllers.processing_controller import AppState
 from devsnap.ui.project_sidebar import ProjectSidebar
 

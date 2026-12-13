@@ -12,7 +12,7 @@ from devsnap.ui.main_window import MainWindow
 from devsnap.ui.project_sidebar import ProjectSidebar
 
 
-def connect_capture_flow(
+def connect_processing_flow(
     hotkey: HotKeyListener,
     processing_controller: ProcessingController,
     note_controller: NoteController,
