@@ -1,12 +1,13 @@
+import pytest
+
 from datetime import datetime, timezone
 from unittest.mock import Mock, call
-
-import pytest
+from dataclasses import replace
 
 from devsnap.controllers.note_controller import NoteController
 from devsnap.controllers.project_controller import ProjectController
-from devsnap.entities import Note, NoteCategory, NotePriority, Project
-from devsnap.repositories.note_repository import NoteRepository
+from devsnap.entities import Note, NoteCategory, NotePriority, Project, NoteDraft
+from devsnap.repositories.note_repository import NoteRepository, NoteStorageError
 from devsnap.repositories.project_repository import ProjectRepository
 from devsnap.session_state import SessionState
 from devsnap.wiring import connect_project_note_flow
@@ -233,3 +234,277 @@ def test_deleting_active_project_clears_notes(controller, repository, session, n
 
     project_repository.delete.assert_called_once_with(1)
     repository.list_by_project.assert_called_once_with(1)
+
+
+@pytest.fixture
+def draft() -> NoteDraft:
+    return NoteDraft(
+        content="Fix mobile login validation",
+        category=NoteCategory.TASK,
+        priority=NotePriority.MEDIUM,
+    )
+
+
+# Updating notes
+
+
+def test_update_note_refreshes_notes(controller, repository, session, notes, draft):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    updated_note = replace(
+        notes[0],
+        content=draft.content,
+        category=draft.category,
+        priority=draft.priority,
+    )
+
+    repository.update.return_value = True
+    repository.list_by_project.return_value = [updated_note, notes[1]]
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.update_note(notes[0].id, draft)
+
+    repository.update.assert_called_once_with(notes[0].id, draft)
+    repository.list_by_project.assert_called_once_with(1)
+
+    changed.assert_called_once_with([updated_note, notes[1]])
+    errors.assert_not_called()
+
+
+def test_update_nonexistent_note(controller, repository, session, draft):
+    session.active_project = Project(id=1, name="DevSnap")
+    repository.update.return_value = False
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.update_note(123, draft)
+
+    repository.update.assert_called_once_with(123, draft)
+    repository.list_by_project.assert_not_called()
+
+    changed.assert_not_called()
+    errors.assert_called_once_with("Note doesn't exist")
+
+
+def test_update_note_storage_failure(controller, repository, session, draft):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    repository.update.side_effect = NoteStorageError("Could not update note.")
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.update_note(1, draft)
+
+    repository.update.assert_called_once_with(1, draft)
+    repository.list_by_project.assert_not_called()
+
+    changed.assert_not_called()
+    errors.assert_called_once_with("Could not update note.")
+
+
+# Note completion
+
+
+@pytest.mark.parametrize("is_done", [True, False])
+def test_set_note_done_refreshes_notes(controller, repository, session, notes, is_done):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    updated_note = replace(notes[0], is_done=is_done)
+
+    repository.set_done.return_value = True
+    repository.list_by_project.return_value = [updated_note, notes[1]]
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.set_note_done(notes[0].id, is_done)
+
+    repository.set_done.assert_called_once_with(notes[0].id, is_done)
+    repository.list_by_project.assert_called_once_with(1)
+
+    changed.assert_called_once_with([updated_note, notes[1]])
+    errors.assert_not_called()
+
+
+def test_set_done_nonexistent_note(controller, repository, session):
+    session.active_project = Project(id=1, name="DevSnap")
+    repository.set_done.return_value = False
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.set_note_done(123, True)
+
+    repository.set_done.assert_called_once_with(123, True)
+    repository.list_by_project.assert_not_called()
+
+    changed.assert_not_called()
+    errors.assert_called_once_with("Note doesn't exist")
+
+
+def test_set_note_done_storage_failure(controller, repository, session):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    repository.set_done.side_effect = NoteStorageError(
+        "Could not mark note's completion flag"
+    )
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.set_note_done(1, True)
+
+    repository.set_done.assert_called_once_with(1, True)
+    repository.list_by_project.assert_not_called()
+
+    changed.assert_not_called()
+    errors.assert_called_once_with("Could not mark note's completion flag")
+
+
+# Deleting notes
+
+
+def test_delete_note_refreshes_notes(controller, repository, session, notes):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    repository.delete.return_value = True
+    repository.list_by_project.return_value = [notes[1]]
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.delete_note(notes[0].id)
+
+    repository.delete.assert_called_once_with(notes[0].id)
+    repository.list_by_project.assert_called_once_with(1)
+
+    changed.assert_called_once_with([notes[1]])
+    errors.assert_not_called()
+
+
+def test_delete_last_note_clears_notes(controller, repository, session):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    repository.delete.return_value = True
+    repository.list_by_project.return_value = []
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.delete_note(1)
+
+    repository.delete.assert_called_once_with(1)
+    repository.list_by_project.assert_called_once_with(1)
+
+    changed.assert_called_once_with([])
+    errors.assert_not_called()
+
+
+def test_delete_nonexistent_note(controller, repository, session):
+    session.active_project = Project(id=1, name="DevSnap")
+    repository.delete.return_value = False
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.delete_note(123)
+
+    repository.delete.assert_called_once_with(123)
+    repository.list_by_project.assert_not_called()
+
+    changed.assert_not_called()
+    errors.assert_called_once_with("Note doesn't exist")
+
+
+def test_delete_note_storage_failure(controller, repository, session):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    repository.delete.side_effect = NoteStorageError("Could not delete note.")
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.delete_note(1)
+
+    repository.delete.assert_called_once_with(1)
+    repository.list_by_project.assert_not_called()
+
+    changed.assert_not_called()
+    errors.assert_called_once_with("Could not delete note.")
+
+
+# Recovery after failure
+
+
+def test_controller_recovers_after_storage_failure(
+    controller, repository, session, notes, draft
+):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    repository.update.side_effect = NoteStorageError("Update failed.")
+
+    changed = Mock()
+    errors = Mock()
+
+    controller.notes_changed.connect(changed)
+    controller.error_occurred.connect(errors)
+
+    controller.update_note(notes[0].id, draft)
+
+    errors.assert_called_once_with("Update failed.")
+    changed.assert_not_called()
+    repository.list_by_project.assert_not_called()
+
+    repository.update.side_effect = None
+    repository.update.return_value = True
+
+    updated_note = replace(
+        notes[0],
+        content=draft.content,
+        category=draft.category,
+        priority=draft.priority,
+    )
+
+    repository.list_by_project.return_value = [updated_note, notes[1]]
+
+    controller.update_note(notes[0].id, draft)
+
+    assert repository.update.call_count == 2
+    repository.list_by_project.assert_called_once_with(1)
+
+    changed.assert_called_once_with([updated_note, notes[1]])
+    errors.assert_called_once_with("Update failed.")
