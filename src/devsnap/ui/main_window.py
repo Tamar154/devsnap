@@ -1,5 +1,5 @@
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtCore import Slot
+from PySide6.QtCore import Signal, Slot
 from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
@@ -24,6 +24,9 @@ STATUS_TEXT = {
 
 
 class MainWindow(QWidget):
+    note_update_requested = Signal(int, object)
+    note_completion_requested = Signal(int, bool)
+    note_deletion_requested = Signal(int)
 
     def __init__(self) -> None:
         super().__init__()
@@ -75,6 +78,10 @@ class MainWindow(QWidget):
     @Slot(str)
     def show_project_error(self, message: str) -> None:
         QMessageBox.warning(self, "Project error", message)
+
+    @Slot(str)
+    def show_note_error(self, message: str) -> None:
+        QMessageBox.warning(self, "Note error", message)
 
     @Slot(object)
     def show_active_project(self, project: Project | None) -> None:
