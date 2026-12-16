@@ -9,6 +9,10 @@ Developers frequently encounter bugs, edge cases, improvement ideas, and questio
 - Global hold-to-record keyboard shortcut.
 - Local speech-to-text transcription.
 - Project creation, selection, renaming, and deletion.
+- Display project-specific notes.
+- Edit note content, category, and priority.
+- Mark notes as completed or incomplete.
+- Delete individual notes.
 - Persistent transcript history for each project.
 - AI-powered structured note extraction.
 - Automatic note categorization and prioritization.
@@ -144,7 +148,7 @@ DevSnap is currently under active development.
 ### Planned
 
 - [V] Display extracted notes in the UI
-- [ ] Note management
+- [V] Note management
+- [V] Note completion tracking
 - [ ] Filtering by category and priority
-- [ ] Note completion tracking
 - [ ] UI improvements
