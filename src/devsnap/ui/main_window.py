@@ -1,5 +1,5 @@
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtCore import Signal, Slot
+from PySide6.QtCore import Signal, Slot, Qt
 from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
@@ -8,10 +8,22 @@ from PySide6.QtWidgets import (
     QWidget,
     QMessageBox,
     QListWidget,
+    QListWidgetItem,
+    QCheckBox,
+    QPushButton,
+    QDialog,
+    QDialogButtonBox,
+    QComboBox,
+    QFormLayout,
 )
 
-
-from devsnap.entities import Note, Project
+from devsnap.entities import (
+    Note,
+    NoteDraft,
+    NoteCategory,
+    NotePriority,
+    Project,
+)
 from devsnap.controllers.processing_controller import AppState
 from devsnap.ui.project_sidebar import ProjectSidebar
 
@@ -32,6 +44,7 @@ class MainWindow(QWidget):
         super().__init__()
 
         self._capture_state = AppState.READY
+        self._displayed_notes: list[Note] = []
 
         self.project_sidebar = ProjectSidebar(self)
 
@@ -41,10 +54,10 @@ class MainWindow(QWidget):
             readOnly=True,
             placeholderText="Transcript will appear here",
         )
+        self._transcript_box.setFixedHeight(60)
 
         self._notes_list = QListWidget()
         self._notes_list.setWordWrap(True)
-
         self._notes_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
 
         content_layout = QVBoxLayout()
@@ -65,7 +78,10 @@ class MainWindow(QWidget):
     def show_state(self, state: AppState) -> None:
         self._capture_state = state
         self._status_label.setText(STATUS_TEXT[state])
-        self.project_sidebar.setEnabled(state == AppState.READY)
+
+        is_ready = state == AppState.READY
+        self.project_sidebar.setEnabled(is_ready)
+        self._notes_list.setEnabled(is_ready)
 
     @Slot(str)
     def show_transcript(self, transcript: str) -> None:
@@ -83,6 +99,9 @@ class MainWindow(QWidget):
     def show_note_error(self, message: str) -> None:
         QMessageBox.warning(self, "Note error", message)
 
+        # Restore the last successfully loaded notes.
+        self.show_notes(self._displayed_notes)
+
     @Slot(object)
     def show_active_project(self, project: Project | None) -> None:
         self._active_project_label.setText(
@@ -95,12 +114,130 @@ class MainWindow(QWidget):
 
     @Slot(object)
     def show_notes(self, notes: list[Note]) -> None:
+        self._displayed_notes = list(notes)
         self._notes_list.clear()
 
         for note in notes:
-            self._notes_list.addItem(
-                f"[{note.category}] [{note.priority}] {note.content}"
+            item = QListWidgetItem()
+            row = self._create_note_widget(note)
+
+            item.setSizeHint(row.sizeHint())
+
+            self._notes_list.addItem(item)
+            self._notes_list.setItemWidget(item, row)
+
+    def _create_note_widget(self, note: Note) -> QWidget:
+        widget = QWidget()
+
+        checkbox = QCheckBox()
+        checkbox.setToolTip("Mark note as done")
+        checkbox.setChecked(note.is_done)
+
+        category_label = QLabel(
+            f"{note.category.value.replace('_', ' ').title()} · "
+            f"{note.priority.value.title()}"
+        )
+
+        content_label = QLabel(note.content)
+        content_label.setTextFormat(Qt.TextFormat.PlainText)
+        content_label.setWordWrap(True)
+
+        if note.is_done:
+            font = content_label.font()
+            font.setStrikeOut(True)
+            content_label.setFont(font)
+
+        edit_button = QPushButton("Edit")
+        delete_button = QPushButton("Delete")
+
+        checkbox.toggled.connect(
+            lambda checked: self.note_completion_requested.emit(note.id, checked)
+        )
+
+        edit_button.clicked.connect(lambda: self._edit_note(note))
+
+        delete_button.clicked.connect(lambda: self._delete_note(note))
+
+        text_layout = QVBoxLayout()
+        text_layout.addWidget(category_label)
+        text_layout.addWidget(content_label)
+
+        layout = QHBoxLayout(widget)
+        layout.addWidget(checkbox)
+        layout.addLayout(text_layout, 1)
+        layout.addWidget(edit_button)
+        layout.addWidget(delete_button)
+
+        return widget
+
+    def _edit_note(self, note: Note) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Edit note")
+
+        content_input = QPlainTextEdit(note.content)
+
+        category_input = QComboBox()
+        for category in NoteCategory:
+            category_input.addItem(
+                category.value.replace("_", " ").title(),
+                category,
             )
+
+        category_input.setCurrentIndex(list(NoteCategory).index(note.category))
+
+        priority_input = QComboBox()
+        for priority in NotePriority:
+            priority_input.addItem(
+                priority.value.title(),
+                priority,
+            )
+
+        priority_input.setCurrentIndex(list(NotePriority).index(note.priority))
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+
+        layout = QFormLayout(dialog)
+        layout.addRow("Content", content_input)
+        layout.addRow("Category", category_input)
+        layout.addRow("Priority", priority_input)
+        layout.addRow(buttons)
+
+        dialog.resize(450, 250)
+
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        if self._capture_state is not AppState.READY:
+            return
+
+        draft = NoteDraft(
+            content=content_input.toPlainText(),
+            category=NoteCategory(category_input.currentData()),
+            priority=NotePriority(priority_input.currentData()),
+        )
+
+        self.note_update_requested.emit(note.id, draft)
+
+    def _delete_note(self, note: Note) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Delete note",
+            "Are you sure you want to delete this note?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if (
+            answer == QMessageBox.StandardButton.Yes
+            and self._capture_state is AppState.READY
+        ):
+            self.note_deletion_requested.emit(note.id)
 
     # Qt's method overridden
     def closeEvent(self, event: QCloseEvent) -> None:
