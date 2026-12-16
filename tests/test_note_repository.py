@@ -66,7 +66,7 @@ def test_create_and_retrieve_note(
     assert created.is_done is False
     assert created.created_at.utcoffset() == timedelta(0)
     assert before <= created.created_at <= after
-    assert notes.list_by_project(project.id) == [created]
+    assert notes.list_notes(project.id) == [created]
 
 
 def test_create_many_saves_multiple_notes(
@@ -107,7 +107,7 @@ def test_create_many_saves_multiple_notes(
         assert actual.priority is expected.priority
         assert actual.is_done is False
 
-    assert set(notes.list_by_project(project.id)) == set(created)
+    assert set(notes.list_notes(project.id)) == set(created)
 
 
 def test_create_many_with_empty_list(
@@ -119,7 +119,7 @@ def test_create_many_with_empty_list(
     capture = captures.create(project.id, "No meaningful thoughts")
 
     assert notes.create_many(capture.id, []) == []
-    assert notes.list_by_project(project.id) == []
+    assert notes.list_notes(project.id) == []
 
 
 @pytest.mark.parametrize("content", ["", "   ", "\n\t"])
@@ -142,7 +142,7 @@ def test_create_many_rejects_blank_content(
         notes.create_many(capture.id, [extracted])
 
     assert isinstance(caught.value.__cause__, ValueError)
-    assert notes.list_by_project(project.id) == []
+    assert notes.list_notes(project.id) == []
 
 
 def test_create_many_rejects_unknown_capture_and_recovers(
@@ -177,7 +177,7 @@ def test_create_many_rejects_unknown_capture_and_recovers(
         ],
     )
 
-    assert notes.list_by_project(project.id) == created
+    assert notes.list_notes(project.id) == created
 
 
 def test_create_many_rolls_back_on_partial_failure(
@@ -233,7 +233,7 @@ def test_create_many_rolls_back_on_partial_failure(
 
     assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
     assert not database.connection.in_transaction
-    assert notes.list_by_project(project.id) == [existing]
+    assert notes.list_notes(project.id) == [existing]
 
 
 def test_create_many_recovers_after_failure(
@@ -260,13 +260,13 @@ def test_create_many_recovers_after_failure(
     with pytest.raises(NoteStorageError):
         notes.create_many(capture.id, [valid, invalid])
 
-    assert notes.list_by_project(project.id) == []
+    assert notes.list_notes(project.id) == []
     assert not database.connection.in_transaction
 
     created = notes.create_many(capture.id, [valid])
 
     assert len(created) == 1
-    assert notes.list_by_project(project.id) == created
+    assert notes.list_notes(project.id) == created
 
 
 # Retrieval tests
@@ -299,7 +299,7 @@ def test_retrieved_note_has_correct_types(
     )
     database.connection.commit()
 
-    retrieved = notes.list_by_project(project.id)[0]
+    retrieved = notes.list_notes(project.id)[0]
 
     assert retrieved.category is NoteCategory.BUG
     assert retrieved.priority is NotePriority.MEDIUM
@@ -316,13 +316,13 @@ def test_list_returns_empty_for_project_without_notes(
     project = projects.create("DevSnap")
     captures.create(project.id, "A capture without notes")
 
-    assert notes.list_by_project(project.id) == []
+    assert notes.list_notes(project.id) == []
 
 
 def test_list_returns_empty_for_unknown_project(
     notes: NoteRepository,
 ) -> None:
-    assert notes.list_by_project(123) == []
+    assert notes.list_notes(123) == []
 
 
 def test_list_only_returns_requested_projects_notes(
@@ -370,11 +370,11 @@ def test_list_only_returns_requested_projects_notes(
         ],
     )[0]
 
-    assert set(notes.list_by_project(first_project.id)) == {
+    assert set(notes.list_notes(first_project.id)) == {
         first_note,
         third_note,
     }
-    assert notes.list_by_project(second_project.id) == [second_note]
+    assert notes.list_notes(second_project.id) == [second_note]
 
 
 def test_list_orders_by_timestamp_newest_first(
@@ -415,7 +415,7 @@ def test_list_orders_by_timestamp_newest_first(
             ],
         )[0]
 
-    assert notes.list_by_project(project.id) == [newer, older]
+    assert notes.list_notes(project.id) == [newer, older]
 
 
 def test_list_uses_id_to_break_timestamp_ties(
@@ -446,7 +446,7 @@ def test_list_uses_id_to_break_timestamp_ties(
             ],
         )
 
-    assert notes.list_by_project(project.id) == [second, first]
+    assert notes.list_notes(project.id) == [second, first]
 
 
 # Update tests
@@ -481,7 +481,7 @@ def test_update_note(
     assert notes.update(original.id, draft) is True
     assert not database.connection.in_transaction
 
-    retrieved = notes.list_by_project(project.id)
+    retrieved = notes.list_notes(project.id)
     assert len(retrieved) == 1
 
     updated = retrieved[0]
@@ -525,7 +525,7 @@ def test_update_preserves_completion_status(
 
     assert notes.update(original.id, draft) is True
 
-    updated = notes.list_by_project(project.id)[0]
+    updated = notes.list_notes(project.id)[0]
 
     assert updated.content == draft.content
     assert updated.is_done is True
@@ -563,7 +563,7 @@ def test_update_only_changes_requested_note(
 
     assert notes.update(first.id, draft) is True
 
-    retrieved = {note.id: note for note in notes.list_by_project(project.id)}
+    retrieved = {note.id: note for note in notes.list_notes(project.id)}
 
     assert len(retrieved) == 2
     assert retrieved[first.id].content == draft.content
@@ -617,7 +617,7 @@ def test_update_rejects_blank_content(
 
     assert isinstance(caught.value.__cause__, ValueError)
     assert not database.connection.in_transaction
-    assert notes.list_by_project(project.id) == [original]
+    assert notes.list_notes(project.id) == [original]
 
 
 def test_update_rolls_back_on_database_failure(
@@ -661,7 +661,7 @@ def test_update_rolls_back_on_database_failure(
 
     assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
     assert not database.connection.in_transaction
-    assert notes.list_by_project(project.id) == [original]
+    assert notes.list_notes(project.id) == [original]
 
     valid = NoteDraft(
         content="Successful update",
@@ -671,7 +671,7 @@ def test_update_rolls_back_on_database_failure(
 
     assert notes.update(original.id, valid) is True
 
-    updated = notes.list_by_project(project.id)[0]
+    updated = notes.list_notes(project.id)[0]
     assert updated.content == valid.content
 
 
@@ -702,7 +702,7 @@ def test_set_done_marks_note_as_completed(
     assert notes.set_done(original.id, True) is True
     assert not database.connection.in_transaction
 
-    updated = notes.list_by_project(project.id)[0]
+    updated = notes.list_notes(project.id)[0]
 
     assert updated.is_done is True
     assert updated.id == original.id
@@ -733,10 +733,10 @@ def test_set_done_marks_note_as_incomplete(
     )[0]
 
     assert notes.set_done(original.id, True) is True
-    assert notes.list_by_project(project.id)[0].is_done is True
+    assert notes.list_notes(project.id)[0].is_done is True
 
     assert notes.set_done(original.id, False) is True
-    assert notes.list_by_project(project.id) == [original]
+    assert notes.list_notes(project.id) == [original]
 
 
 def test_set_done_is_idempotent(
@@ -759,14 +759,14 @@ def test_set_done_is_idempotent(
     )[0]
 
     assert notes.set_done(original.id, True) is True
-    completed = notes.list_by_project(project.id)[0]
+    completed = notes.list_notes(project.id)[0]
 
     assert notes.set_done(original.id, True) is True
-    assert notes.list_by_project(project.id) == [completed]
+    assert notes.list_notes(project.id) == [completed]
 
     assert notes.set_done(original.id, False) is True
     assert notes.set_done(original.id, False) is True
-    assert notes.list_by_project(project.id) == [original]
+    assert notes.list_notes(project.id) == [original]
 
 
 def test_set_done_only_changes_requested_note(
@@ -795,7 +795,7 @@ def test_set_done_only_changes_requested_note(
 
     assert notes.set_done(first.id, True) is True
 
-    retrieved = {note.id: note for note in notes.list_by_project(project.id)}
+    retrieved = {note.id: note for note in notes.list_notes(project.id)}
 
     assert len(retrieved) == 2
     assert retrieved[first.id].is_done is True
@@ -844,13 +844,13 @@ def test_set_done_rolls_back_on_database_failure(
 
     assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
     assert not database.connection.in_transaction
-    assert notes.list_by_project(project.id) == [original]
+    assert notes.list_notes(project.id) == [original]
 
     database.connection.execute("DROP TRIGGER reject_completion")
     database.connection.commit()
 
     assert notes.set_done(original.id, True) is True
-    assert notes.list_by_project(project.id)[0].is_done is True
+    assert notes.list_notes(project.id)[0].is_done is True
 
 
 # Deletion tests
@@ -883,7 +883,7 @@ def test_delete_note_preserves_other_notes_and_capture(
 
     assert notes.delete(deleted.id) is True
     assert not database.connection.in_transaction
-    assert notes.list_by_project(project.id) == [kept]
+    assert notes.list_notes(project.id) == [kept]
 
     deleted_row = database.connection.execute(
         "SELECT id FROM notes WHERE id = ?",
@@ -905,7 +905,7 @@ def test_delete_note_preserves_other_notes_and_capture(
 
     # Deleting the same note again should report that it no longer exists.
     assert notes.delete(deleted.id) is False
-    assert notes.list_by_project(project.id) == [kept]
+    assert notes.list_notes(project.id) == [kept]
 
 
 def test_delete_returns_false_for_unknown_note(
@@ -950,13 +950,13 @@ def test_delete_rolls_back_on_database_failure(
 
     assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
     assert not database.connection.in_transaction
-    assert notes.list_by_project(project.id) == [original]
+    assert notes.list_notes(project.id) == [original]
 
     database.connection.execute("DROP TRIGGER reject_note_deletion")
     database.connection.commit()
 
     assert notes.delete(original.id) is True
-    assert notes.list_by_project(project.id) == []
+    assert notes.list_notes(project.id) == []
 
 
 # Cascade and persistence tests
@@ -998,8 +998,8 @@ def test_delete_project_cascades_to_notes(
 
     assert projects.delete(deleted_project.id) is True
 
-    assert notes.list_by_project(deleted_project.id) == []
-    assert notes.list_by_project(kept_project.id) == [kept_note]
+    assert notes.list_notes(deleted_project.id) == []
+    assert notes.list_notes(kept_project.id) == [kept_note]
 
     row = database.connection.execute(
         "SELECT id FROM notes WHERE id = ?",
@@ -1038,6 +1038,6 @@ def test_note_survives_database_reopening(tmp_path: Path) -> None:
 
     try:
         notes = NoteRepository(second_database.connection)
-        assert notes.list_by_project(project.id) == created
+        assert notes.list_notes(project.id) == created
     finally:
         second_database.close()

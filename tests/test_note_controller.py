@@ -54,14 +54,14 @@ def notes():
 
 def test_load_notes_for_active_project(controller, repository, session, notes):
     session.active_project = Project(id=1, name="DevSnap")
-    repository.list_by_project.return_value = notes
+    repository.list_notes.return_value = notes
 
     changed = Mock()
     controller.notes_changed.connect(changed)
 
     controller.load_notes()
 
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
     changed.assert_called_once_with(notes)
 
 
@@ -71,20 +71,20 @@ def test_load_notes_without_active_project(controller, repository):
 
     controller.load_notes()
 
-    repository.list_by_project.assert_not_called()
+    repository.list_notes.assert_not_called()
     changed.assert_called_once_with([])
 
 
 def test_load_notes_for_empty_project(controller, repository, session):
     session.active_project = Project(id=1, name="Empty project")
-    repository.list_by_project.return_value = []
+    repository.list_notes.return_value = []
 
     changed = Mock()
     controller.notes_changed.connect(changed)
 
     controller.load_notes()
 
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
     changed.assert_called_once_with([])
 
 
@@ -92,7 +92,7 @@ def test_load_notes_after_switching_projects(controller, repository, session, no
     first_project = Project(id=1, name="First project")
     second_project = Project(id=2, name="Second project")
 
-    repository.list_by_project.side_effect = [
+    repository.list_notes.side_effect = [
         [notes[0]],
         [notes[1]],
     ]
@@ -111,15 +111,15 @@ def test_load_notes_after_switching_projects(controller, repository, session, no
         [notes[1]],
     ]
 
-    assert repository.list_by_project.call_args_list == [
-        call(1),
-        call(2),
+    assert repository.list_notes.call_args_list == [
+        call(1, None),
+        call(2, None),
     ]
 
 
 def test_clearing_active_project_clears_notes(controller, repository, session, notes):
     session.active_project = Project(id=1, name="DevSnap")
-    repository.list_by_project.return_value = notes
+    repository.list_notes.return_value = notes
 
     emitted = []
     controller.notes_changed.connect(emitted.append)
@@ -130,7 +130,7 @@ def test_clearing_active_project_clears_notes(controller, repository, session, n
     controller.load_notes()
 
     assert emitted == [notes, []]
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
 
 
 def test_selecting_project_triggers_note_loading(
@@ -148,7 +148,7 @@ def test_selecting_project_triggers_note_loading(
     project = Project(id=1, name="DevSnap")
 
     project_repository.get.return_value = project
-    repository.list_by_project.return_value = notes
+    repository.list_notes.return_value = notes
 
     changed = Mock()
     controller.notes_changed.connect(changed)
@@ -157,7 +157,7 @@ def test_selecting_project_triggers_note_loading(
 
     assert session.active_project == project
     project_repository.get.assert_called_once_with(1)
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
     changed.assert_called_once_with(notes)
 
 
@@ -181,7 +181,7 @@ def test_switching_projects_through_connected_controllers(
         second_project,
     ]
 
-    repository.list_by_project.side_effect = [
+    repository.list_notes.side_effect = [
         [notes[0]],
         [notes[1]],
     ]
@@ -194,9 +194,9 @@ def test_switching_projects_through_connected_controllers(
 
     assert session.active_project == second_project
 
-    assert repository.list_by_project.call_args_list == [
-        call(1),
-        call(2),
+    assert repository.list_notes.call_args_list == [
+        call(1, None),
+        call(2, None),
     ]
 
     assert emitted == [
@@ -221,7 +221,7 @@ def test_deleting_active_project_clears_notes(controller, repository, session, n
     project_repository.delete.return_value = True
     project_repository.list_all.return_value = []
 
-    repository.list_by_project.return_value = notes
+    repository.list_notes.return_value = notes
 
     emitted = []
     controller.notes_changed.connect(emitted.append)
@@ -233,7 +233,7 @@ def test_deleting_active_project_clears_notes(controller, repository, session, n
     assert emitted == [notes, []]
 
     project_repository.delete.assert_called_once_with(1)
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
 
 
 @pytest.fixture
@@ -259,7 +259,7 @@ def test_update_note_refreshes_notes(controller, repository, session, notes, dra
     )
 
     repository.update.return_value = True
-    repository.list_by_project.return_value = [updated_note, notes[1]]
+    repository.list_notes.return_value = [updated_note, notes[1]]
 
     changed = Mock()
     errors = Mock()
@@ -270,7 +270,7 @@ def test_update_note_refreshes_notes(controller, repository, session, notes, dra
     controller.update_note(notes[0].id, draft)
 
     repository.update.assert_called_once_with(notes[0].id, draft)
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
 
     changed.assert_called_once_with([updated_note, notes[1]])
     errors.assert_not_called()
@@ -289,7 +289,7 @@ def test_update_nonexistent_note(controller, repository, session, draft):
     controller.update_note(123, draft)
 
     repository.update.assert_called_once_with(123, draft)
-    repository.list_by_project.assert_not_called()
+    repository.list_notes.assert_not_called()
 
     changed.assert_not_called()
     errors.assert_called_once_with("Note doesn't exist")
@@ -309,7 +309,7 @@ def test_update_note_storage_failure(controller, repository, session, draft):
     controller.update_note(1, draft)
 
     repository.update.assert_called_once_with(1, draft)
-    repository.list_by_project.assert_not_called()
+    repository.list_notes.assert_not_called()
 
     changed.assert_not_called()
     errors.assert_called_once_with("Could not update note.")
@@ -325,7 +325,7 @@ def test_set_note_done_refreshes_notes(controller, repository, session, notes, i
     updated_note = replace(notes[0], is_done=is_done)
 
     repository.set_done.return_value = True
-    repository.list_by_project.return_value = [updated_note, notes[1]]
+    repository.list_notes.return_value = [updated_note, notes[1]]
 
     changed = Mock()
     errors = Mock()
@@ -336,7 +336,7 @@ def test_set_note_done_refreshes_notes(controller, repository, session, notes, i
     controller.set_note_done(notes[0].id, is_done)
 
     repository.set_done.assert_called_once_with(notes[0].id, is_done)
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
 
     changed.assert_called_once_with([updated_note, notes[1]])
     errors.assert_not_called()
@@ -355,7 +355,7 @@ def test_set_done_nonexistent_note(controller, repository, session):
     controller.set_note_done(123, True)
 
     repository.set_done.assert_called_once_with(123, True)
-    repository.list_by_project.assert_not_called()
+    repository.list_notes.assert_not_called()
 
     changed.assert_not_called()
     errors.assert_called_once_with("Note doesn't exist")
@@ -377,7 +377,7 @@ def test_set_note_done_storage_failure(controller, repository, session):
     controller.set_note_done(1, True)
 
     repository.set_done.assert_called_once_with(1, True)
-    repository.list_by_project.assert_not_called()
+    repository.list_notes.assert_not_called()
 
     changed.assert_not_called()
     errors.assert_called_once_with("Could not mark note's completion flag")
@@ -390,7 +390,7 @@ def test_delete_note_refreshes_notes(controller, repository, session, notes):
     session.active_project = Project(id=1, name="DevSnap")
 
     repository.delete.return_value = True
-    repository.list_by_project.return_value = [notes[1]]
+    repository.list_notes.return_value = [notes[1]]
 
     changed = Mock()
     errors = Mock()
@@ -401,7 +401,7 @@ def test_delete_note_refreshes_notes(controller, repository, session, notes):
     controller.delete_note(notes[0].id)
 
     repository.delete.assert_called_once_with(notes[0].id)
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
 
     changed.assert_called_once_with([notes[1]])
     errors.assert_not_called()
@@ -411,7 +411,7 @@ def test_delete_last_note_clears_notes(controller, repository, session):
     session.active_project = Project(id=1, name="DevSnap")
 
     repository.delete.return_value = True
-    repository.list_by_project.return_value = []
+    repository.list_notes.return_value = []
 
     changed = Mock()
     errors = Mock()
@@ -422,7 +422,7 @@ def test_delete_last_note_clears_notes(controller, repository, session):
     controller.delete_note(1)
 
     repository.delete.assert_called_once_with(1)
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
 
     changed.assert_called_once_with([])
     errors.assert_not_called()
@@ -441,7 +441,7 @@ def test_delete_nonexistent_note(controller, repository, session):
     controller.delete_note(123)
 
     repository.delete.assert_called_once_with(123)
-    repository.list_by_project.assert_not_called()
+    repository.list_notes.assert_not_called()
 
     changed.assert_not_called()
     errors.assert_called_once_with("Note doesn't exist")
@@ -461,7 +461,7 @@ def test_delete_note_storage_failure(controller, repository, session):
     controller.delete_note(1)
 
     repository.delete.assert_called_once_with(1)
-    repository.list_by_project.assert_not_called()
+    repository.list_notes.assert_not_called()
 
     changed.assert_not_called()
     errors.assert_called_once_with("Could not delete note.")
@@ -487,7 +487,7 @@ def test_controller_recovers_after_storage_failure(
 
     errors.assert_called_once_with("Update failed.")
     changed.assert_not_called()
-    repository.list_by_project.assert_not_called()
+    repository.list_notes.assert_not_called()
 
     repository.update.side_effect = None
     repository.update.return_value = True
@@ -499,12 +499,12 @@ def test_controller_recovers_after_storage_failure(
         priority=draft.priority,
     )
 
-    repository.list_by_project.return_value = [updated_note, notes[1]]
+    repository.list_notes.return_value = [updated_note, notes[1]]
 
     controller.update_note(notes[0].id, draft)
 
     assert repository.update.call_count == 2
-    repository.list_by_project.assert_called_once_with(1)
+    repository.list_notes.assert_called_once_with(1, None)
 
     changed.assert_called_once_with([updated_note, notes[1]])
     errors.assert_called_once_with("Update failed.")
