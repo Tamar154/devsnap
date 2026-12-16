@@ -85,6 +85,9 @@ def connect_note_flow(controller: NoteController, window: MainWindow) -> None:
     window.note_completion_requested.connect(controller.set_note_done)
     window.note_deletion_requested.connect(controller.delete_note)
 
+    # User request to show by category
+    window.category_changed.connect(controller.set_category)
+
     # UI feedback
     controller.notes_changed.connect(window.show_notes)
     controller.error_occurred.connect(window.show_note_error)

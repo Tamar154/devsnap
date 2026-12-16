@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QComboBox,
     QFormLayout,
+    QButtonGroup,
 )
 
 from devsnap.entities import (
@@ -39,6 +40,7 @@ class MainWindow(QWidget):
     note_update_requested = Signal(int, object)
     note_completion_requested = Signal(int, bool)
     note_deletion_requested = Signal(int)
+    category_changed = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -50,26 +52,12 @@ class MainWindow(QWidget):
 
         self._active_project_label = QLabel("No project selected")
         self._status_label = QLabel(STATUS_TEXT[AppState.READY])
-        self._transcript_box = QPlainTextEdit(
-            readOnly=True,
-            placeholderText="Transcript will appear here",
-        )
-        self._transcript_box.setFixedHeight(60)
 
-        self._notes_list = QListWidget()
-        self._notes_list.setWordWrap(True)
-        self._notes_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self._transcript_box = self._create_transcript_box()
+        self._notes_list = self._create_notes_list()
+        self._category_bar = self._create_category_bar()
 
-        content_layout = QVBoxLayout()
-        content_layout.addWidget(self._active_project_label)
-        content_layout.addWidget(self._status_label)
-        content_layout.addWidget(self._transcript_box)
-        content_layout.addWidget(QLabel("Saved Notes"))
-        content_layout.addWidget(self._notes_list, 1)
-
-        root_layout = QHBoxLayout(self)
-        root_layout.addWidget(self.project_sidebar, 1)
-        root_layout.addLayout(content_layout, 3)
+        self._build_layout()
 
         self.setWindowTitle("DevSnap")
         self.resize(800, 500)
@@ -82,6 +70,7 @@ class MainWindow(QWidget):
         is_ready = state == AppState.READY
         self.project_sidebar.setEnabled(is_ready)
         self._notes_list.setEnabled(is_ready)
+        self._category_bar.setEnabled(is_ready)
 
     @Slot(str)
     def show_transcript(self, transcript: str) -> None:
@@ -253,3 +242,63 @@ class MainWindow(QWidget):
             return
 
         super().closeEvent(event)
+
+    def _create_transcript_box(self) -> QPlainTextEdit:
+        transcript_box = QPlainTextEdit(
+            readOnly=True,
+            placeholderText="Transcript will appear here",
+        )
+        transcript_box.setFixedHeight(60)
+
+        return transcript_box
+
+    def _create_notes_list(self) -> QListWidget:
+        notes_list = QListWidget()
+        notes_list.setWordWrap(True)
+        notes_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+
+        return notes_list
+
+    def _create_category_bar(self) -> QWidget:
+        bar = QWidget()
+
+        self._category_group = QButtonGroup(bar)
+        self._category_group.setExclusive(True)
+
+        self._category_buttons: dict[NoteCategory | None, QPushButton] = {}
+
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        for category in [None, *NoteCategory]:
+            label = (
+                "All" if category is None else category.value.replace("_", " ").title()
+            )
+
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.setChecked(category is None)
+
+            self._category_group.addButton(button)
+            self._category_buttons[category] = button
+
+            button.clicked.connect(
+                lambda _, category=category: self.category_changed.emit(category)
+            )
+
+            layout.addWidget(button)
+
+        return bar
+
+    def _build_layout(self) -> None:
+        content_layout = QVBoxLayout()
+        content_layout.addWidget(self._active_project_label)
+        content_layout.addWidget(self._status_label)
+        content_layout.addWidget(self._transcript_box)
+        content_layout.addWidget(QLabel("Saved Notes"))
+        content_layout.addWidget(self._category_bar)
+        content_layout.addWidget(self._notes_list, 1)
+
+        root_layout = QHBoxLayout(self)
+        root_layout.addWidget(self.project_sidebar, 1)
+        root_layout.addLayout(content_layout, 3)

@@ -3,6 +3,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 from devsnap.entities import NoteDraft
 from devsnap.repositories.note_repository import NoteRepository, NoteStorageError
 from devsnap.session_state import SessionState
+from devsnap.entities import NoteCategory
 
 
 class NoteController(QObject):
@@ -18,6 +19,7 @@ class NoteController(QObject):
 
         self._repository = repository
         self._session = session
+        self._category: NoteCategory | None = None
 
     @Slot()
     def load_notes(self) -> None:
@@ -26,9 +28,14 @@ class NoteController(QObject):
         if project_id is None:
             notes = []
         else:
-            notes = self._repository.list_by_project(project_id)
+            notes = self._repository.list_notes(project_id, self._category)
 
         self.notes_changed.emit(notes)
+
+    @Slot(object)
+    def set_category(self, category: NoteCategory | None) -> None:
+        self._category = category
+        self.load_notes()
 
     @Slot(int, object)
     def update_note(self, note_id: int, draft: NoteDraft) -> None:

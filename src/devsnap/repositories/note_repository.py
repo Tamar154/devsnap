@@ -29,24 +29,33 @@ class NoteRepository:
 
         return created_notes
 
-    def list_by_project(self, project_id: int) -> list[Note]:
-        cursor = self._connection.execute(
-            """
-            SELECT
-                notes.id,
-                notes.capture_id,
-                notes.content,
-                notes.category,
-                notes.priority,
-                notes.is_done,
-                notes.created_at
-            FROM notes
-            JOIN captures ON notes.capture_id = captures.id
-            WHERE captures.project_id = ?
-            ORDER BY notes.created_at DESC, notes.id DESC
-            """,
-            (project_id,),
-        )
+    def list_notes(
+        self, project_id: int, category: NoteCategory | None = None
+    ) -> list[Note]:
+        # Construct the query bases on whether category was given or not
+        query = """
+        SELECT
+            notes.id,
+            notes.capture_id,
+            notes.content,
+            notes.category,
+            notes.priority,
+            notes.is_done,
+            notes.created_at
+        FROM notes
+        JOIN captures ON notes.capture_id = captures.id
+        WHERE captures.project_id = ?
+        """
+        params: list[object] = [project_id]
+
+        if category is not None:
+            query += " AND notes.category = ?"
+            params.append(category.value)
+
+        query += " ORDER BY notes.created_at DESC, notes.id DESC"
+
+        # Query the DB
+        cursor = self._connection.execute(query, params)
 
         rows = cursor.fetchall()
 
