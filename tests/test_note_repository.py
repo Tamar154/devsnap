@@ -6,8 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from devsnap.entities import NoteCategory, NotePriority
-from devsnap.entities import NoteDraft
+from devsnap.entities import NoteCategory, NotePriority, NoteDraft
 from devsnap.repositories.capture_repository import CaptureRepository
 from devsnap.repositories.note_repository import NoteRepository, NoteStorageError
 from devsnap.repositories.project_repository import ProjectRepository
@@ -36,6 +35,9 @@ def captures(database: Database) -> CaptureRepository:
 @pytest.fixture
 def notes(database: Database) -> NoteRepository:
     return NoteRepository(database.connection)
+
+
+# Creation tests
 
 
 def test_create_and_retrieve_note(
@@ -120,6 +122,156 @@ def test_create_many_with_empty_list(
     assert notes.list_by_project(project.id) == []
 
 
+@pytest.mark.parametrize("content", ["", "   ", "\n\t"])
+def test_create_many_rejects_blank_content(
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+    content: str,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A thought")
+
+    extracted = NoteDraft(
+        content=content,
+        category=NoteCategory.IDEA,
+        priority=NotePriority.LOW,
+    )
+
+    with pytest.raises(NoteStorageError) as caught:
+        notes.create_many(capture.id, [extracted])
+
+    assert isinstance(caught.value.__cause__, ValueError)
+    assert notes.list_by_project(project.id) == []
+
+
+def test_create_many_rejects_unknown_capture_and_recovers(
+    database: Database,
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    extracted = NoteDraft(
+        content="Orphan note",
+        category=NoteCategory.IDEA,
+        priority=NotePriority.LOW,
+    )
+
+    with pytest.raises(NoteStorageError) as caught:
+        notes.create_many(123, [extracted])
+
+    assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
+    assert not database.connection.in_transaction
+
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "Valid thought")
+
+    created = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Valid note",
+                category=NoteCategory.TASK,
+                priority=NotePriority.MEDIUM,
+            )
+        ],
+    )
+
+    assert notes.list_by_project(project.id) == created
+
+
+def test_create_many_rolls_back_on_partial_failure(
+    database: Database,
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "Multiple thoughts")
+
+    existing = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Previously saved note",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            )
+        ],
+    )[0]
+
+    database.connection.execute("""
+        CREATE TRIGGER reject_note
+        BEFORE INSERT ON notes
+        WHEN NEW.content = 'Fail this note'
+        BEGIN
+            SELECT RAISE(ABORT, 'Simulated insertion failure');
+        END
+        """)
+    database.connection.commit()
+
+    extracted = [
+        NoteDraft(
+            content="First note",
+            category=NoteCategory.BUG,
+            priority=NotePriority.HIGH,
+        ),
+        NoteDraft(
+            content="Fail this note",
+            category=NoteCategory.TASK,
+            priority=NotePriority.MEDIUM,
+        ),
+        NoteDraft(
+            content="Third note",
+            category=NoteCategory.IDEA,
+            priority=NotePriority.LOW,
+        ),
+    ]
+
+    with pytest.raises(NoteStorageError) as caught:
+        notes.create_many(capture.id, extracted)
+
+    assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
+    assert not database.connection.in_transaction
+    assert notes.list_by_project(project.id) == [existing]
+
+
+def test_create_many_recovers_after_failure(
+    database: Database,
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "Multiple thoughts")
+
+    valid = NoteDraft(
+        content="Valid note",
+        category=NoteCategory.TASK,
+        priority=NotePriority.MEDIUM,
+    )
+
+    invalid = NoteDraft(
+        content="   ",
+        category=NoteCategory.BUG,
+        priority=NotePriority.HIGH,
+    )
+
+    with pytest.raises(NoteStorageError):
+        notes.create_many(capture.id, [valid, invalid])
+
+    assert notes.list_by_project(project.id) == []
+    assert not database.connection.in_transaction
+
+    created = notes.create_many(capture.id, [valid])
+
+    assert len(created) == 1
+    assert notes.list_by_project(project.id) == created
+
+
+# Retrieval tests
+
+
 def test_retrieved_note_has_correct_types(
     database: Database,
     projects: ProjectRepository,
@@ -154,29 +306,6 @@ def test_retrieved_note_has_correct_types(
     assert retrieved.is_done is True
     assert retrieved.created_at == timestamp
     assert isinstance(retrieved.created_at, datetime)
-
-
-@pytest.mark.parametrize("content", ["", "   ", "\n\t"])
-def test_create_many_rejects_blank_content(
-    projects: ProjectRepository,
-    captures: CaptureRepository,
-    notes: NoteRepository,
-    content: str,
-) -> None:
-    project = projects.create("DevSnap")
-    capture = captures.create(project.id, "A thought")
-
-    extracted = NoteDraft(
-        content=content,
-        category=NoteCategory.IDEA,
-        priority=NotePriority.LOW,
-    )
-
-    with pytest.raises(NoteStorageError) as caught:
-        notes.create_many(capture.id, [extracted])
-
-    assert isinstance(caught.value.__cause__, ValueError)
-    assert notes.list_by_project(project.id) == []
 
 
 def test_list_returns_empty_for_project_without_notes(
@@ -320,101 +449,414 @@ def test_list_uses_id_to_break_timestamp_ties(
     assert notes.list_by_project(project.id) == [second, first]
 
 
-def test_create_many_rejects_unknown_capture_and_recovers(
-    database: Database,
-    projects: ProjectRepository,
-    captures: CaptureRepository,
-    notes: NoteRepository,
-) -> None:
-    extracted = NoteDraft(
-        content="Orphan note",
-        category=NoteCategory.IDEA,
-        priority=NotePriority.LOW,
-    )
-
-    with pytest.raises(NoteStorageError) as caught:
-        notes.create_many(123, [extracted])
-
-    assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
-    assert not database.connection.in_transaction
-
-    project = projects.create("DevSnap")
-    capture = captures.create(project.id, "Valid thought")
-
-    created = notes.create_many(
-        capture.id,
-        [
-            NoteDraft(
-                content="Valid note",
-                category=NoteCategory.TASK,
-                priority=NotePriority.MEDIUM,
-            )
-        ],
-    )
-
-    assert notes.list_by_project(project.id) == created
+# Update tests
 
 
-def test_create_many_rolls_back_on_partial_failure(
+def test_update_note(
     database: Database,
     projects: ProjectRepository,
     captures: CaptureRepository,
     notes: NoteRepository,
 ) -> None:
     project = projects.create("DevSnap")
-    capture = captures.create(project.id, "Multiple thoughts")
+    capture = captures.create(project.id, "Fix something")
 
-    existing = notes.create_many(
+    original = notes.create_many(
         capture.id,
         [
             NoteDraft(
-                content="Previously saved note",
+                content="Original content",
                 category=NoteCategory.IDEA,
                 priority=NotePriority.LOW,
             )
         ],
     )[0]
 
-    # Simulate a database failure during the second insertion.
+    draft = NoteDraft(
+        content="Updated content",
+        category=NoteCategory.BUG,
+        priority=NotePriority.HIGH,
+    )
+
+    assert notes.update(original.id, draft) is True
+    assert not database.connection.in_transaction
+
+    retrieved = notes.list_by_project(project.id)
+    assert len(retrieved) == 1
+
+    updated = retrieved[0]
+
+    assert updated.content == draft.content
+    assert updated.category is draft.category
+    assert updated.priority is draft.priority
+
+    assert updated.id == original.id
+    assert updated.capture_id == original.capture_id
+    assert updated.created_at == original.created_at
+    assert updated.is_done == original.is_done
+
+
+def test_update_preserves_completion_status(
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A completed thought")
+
+    original = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Original task",
+                category=NoteCategory.TASK,
+                priority=NotePriority.LOW,
+            )
+        ],
+    )[0]
+
+    assert notes.set_done(original.id, True) is True
+
+    draft = NoteDraft(
+        content="Updated task",
+        category=NoteCategory.TASK,
+        priority=NotePriority.HIGH,
+    )
+
+    assert notes.update(original.id, draft) is True
+
+    updated = notes.list_by_project(project.id)[0]
+
+    assert updated.content == draft.content
+    assert updated.is_done is True
+
+
+def test_update_only_changes_requested_note(
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "Multiple thoughts")
+
+    first, second = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="First note",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            ),
+            NoteDraft(
+                content="Second note",
+                category=NoteCategory.TASK,
+                priority=NotePriority.MEDIUM,
+            ),
+        ],
+    )
+
+    draft = NoteDraft(
+        content="Updated first note",
+        category=NoteCategory.BUG,
+        priority=NotePriority.HIGH,
+    )
+
+    assert notes.update(first.id, draft) is True
+
+    retrieved = {note.id: note for note in notes.list_by_project(project.id)}
+
+    assert len(retrieved) == 2
+    assert retrieved[first.id].content == draft.content
+    assert retrieved[second.id] == second
+
+
+def test_update_returns_false_for_unknown_note(
+    database: Database,
+    notes: NoteRepository,
+) -> None:
+    draft = NoteDraft(
+        content="Updated content",
+        category=NoteCategory.TASK,
+        priority=NotePriority.HIGH,
+    )
+
+    assert notes.update(123, draft) is False
+    assert not database.connection.in_transaction
+
+
+@pytest.mark.parametrize("content", ["", "   ", "\n\t"])
+def test_update_rejects_blank_content(
+    database: Database,
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+    content: str,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A thought")
+
+    original = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Valid content",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            )
+        ],
+    )[0]
+
+    invalid = NoteDraft(
+        content=content,
+        category=NoteCategory.BUG,
+        priority=NotePriority.HIGH,
+    )
+
+    with pytest.raises(NoteStorageError) as caught:
+        notes.update(original.id, invalid)
+
+    assert isinstance(caught.value.__cause__, ValueError)
+    assert not database.connection.in_transaction
+    assert notes.list_by_project(project.id) == [original]
+
+
+def test_update_rolls_back_on_database_failure(
+    database: Database,
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A thought")
+
+    original = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Original content",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            )
+        ],
+    )[0]
+
     database.connection.execute("""
-        CREATE TRIGGER reject_note
-        BEFORE INSERT ON notes
-        WHEN NEW.content = 'Fail this note'
+        CREATE TRIGGER reject_note_update
+        BEFORE UPDATE OF content ON notes
+        WHEN NEW.content = 'Reject this update'
         BEGIN
-            SELECT RAISE(ABORT, 'Simulated insertion failure');
+            SELECT RAISE(ABORT, 'Simulated update failure');
         END
         """)
     database.connection.commit()
 
-    extracted = [
-        NoteDraft(
-            content="First note",
-            category=NoteCategory.BUG,
-            priority=NotePriority.HIGH,
-        ),
-        NoteDraft(
-            content="Fail this note",
-            category=NoteCategory.TASK,
-            priority=NotePriority.MEDIUM,
-        ),
-        NoteDraft(
-            content="Third note",
-            category=NoteCategory.IDEA,
-            priority=NotePriority.LOW,
-        ),
-    ]
+    rejected = NoteDraft(
+        content="Reject this update",
+        category=NoteCategory.BUG,
+        priority=NotePriority.HIGH,
+    )
 
     with pytest.raises(NoteStorageError) as caught:
-        notes.create_many(capture.id, extracted)
+        notes.update(original.id, rejected)
 
     assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
     assert not database.connection.in_transaction
+    assert notes.list_by_project(project.id) == [original]
 
-    # Previously committed notes must remain untouched.
-    assert notes.list_by_project(project.id) == [existing]
+    valid = NoteDraft(
+        content="Successful update",
+        category=NoteCategory.TASK,
+        priority=NotePriority.MEDIUM,
+    )
+
+    assert notes.update(original.id, valid) is True
+
+    updated = notes.list_by_project(project.id)[0]
+    assert updated.content == valid.content
 
 
-def test_create_many_recovers_after_failure(
+# Completion tests
+
+
+def test_set_done_marks_note_as_completed(
+    database: Database,
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A task")
+
+    original = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Write tests",
+                category=NoteCategory.TASK,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )[0]
+
+    assert original.is_done is False
+    assert notes.set_done(original.id, True) is True
+    assert not database.connection.in_transaction
+
+    updated = notes.list_by_project(project.id)[0]
+
+    assert updated.is_done is True
+    assert updated.id == original.id
+    assert updated.capture_id == original.capture_id
+    assert updated.content == original.content
+    assert updated.category is original.category
+    assert updated.priority is original.priority
+    assert updated.created_at == original.created_at
+
+
+def test_set_done_marks_note_as_incomplete(
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A task")
+
+    original = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Write tests",
+                category=NoteCategory.TASK,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )[0]
+
+    assert notes.set_done(original.id, True) is True
+    assert notes.list_by_project(project.id)[0].is_done is True
+
+    assert notes.set_done(original.id, False) is True
+    assert notes.list_by_project(project.id) == [original]
+
+
+def test_set_done_is_idempotent(
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A task")
+
+    original = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Write tests",
+                category=NoteCategory.TASK,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )[0]
+
+    assert notes.set_done(original.id, True) is True
+    completed = notes.list_by_project(project.id)[0]
+
+    assert notes.set_done(original.id, True) is True
+    assert notes.list_by_project(project.id) == [completed]
+
+    assert notes.set_done(original.id, False) is True
+    assert notes.set_done(original.id, False) is True
+    assert notes.list_by_project(project.id) == [original]
+
+
+def test_set_done_only_changes_requested_note(
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "Multiple tasks")
+
+    first, second = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="First task",
+                category=NoteCategory.TASK,
+                priority=NotePriority.HIGH,
+            ),
+            NoteDraft(
+                content="Second task",
+                category=NoteCategory.TASK,
+                priority=NotePriority.LOW,
+            ),
+        ],
+    )
+
+    assert notes.set_done(first.id, True) is True
+
+    retrieved = {note.id: note for note in notes.list_by_project(project.id)}
+
+    assert len(retrieved) == 2
+    assert retrieved[first.id].is_done is True
+    assert retrieved[second.id] == second
+
+
+def test_set_done_returns_false_for_unknown_note(
+    database: Database,
+    notes: NoteRepository,
+) -> None:
+    assert notes.set_done(123, True) is False
+    assert not database.connection.in_transaction
+
+
+def test_set_done_rolls_back_on_database_failure(
+    database: Database,
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A task")
+
+    original = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Write tests",
+                category=NoteCategory.TASK,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )[0]
+
+    database.connection.execute("""
+        CREATE TRIGGER reject_completion
+        BEFORE UPDATE OF is_done ON notes
+        BEGIN
+            SELECT RAISE(ABORT, 'Simulated completion failure');
+        END
+        """)
+    database.connection.commit()
+
+    with pytest.raises(NoteStorageError) as caught:
+        notes.set_done(original.id, True)
+
+    assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
+    assert not database.connection.in_transaction
+    assert notes.list_by_project(project.id) == [original]
+
+    database.connection.execute("DROP TRIGGER reject_completion")
+    database.connection.commit()
+
+    assert notes.set_done(original.id, True) is True
+    assert notes.list_by_project(project.id)[0].is_done is True
+
+
+# Deletion tests
+
+
+def test_delete_note_preserves_other_notes_and_capture(
     database: Database,
     projects: ProjectRepository,
     captures: CaptureRepository,
@@ -423,28 +865,101 @@ def test_create_many_recovers_after_failure(
     project = projects.create("DevSnap")
     capture = captures.create(project.id, "Multiple thoughts")
 
-    valid = NoteDraft(
-        content="Valid note",
-        category=NoteCategory.TASK,
-        priority=NotePriority.MEDIUM,
+    deleted, kept = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Delete this note",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            ),
+            NoteDraft(
+                content="Keep this note",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            ),
+        ],
     )
 
-    invalid = NoteDraft(
-        content="   ",
-        category=NoteCategory.BUG,
-        priority=NotePriority.HIGH,
-    )
+    assert notes.delete(deleted.id) is True
+    assert not database.connection.in_transaction
+    assert notes.list_by_project(project.id) == [kept]
 
-    with pytest.raises(NoteStorageError):
-        notes.create_many(capture.id, [valid, invalid])
+    deleted_row = database.connection.execute(
+        "SELECT id FROM notes WHERE id = ?",
+        (deleted.id,),
+    ).fetchone()
 
-    assert notes.list_by_project(project.id) == []
+    assert deleted_row is None
+
+    capture_row = database.connection.execute(
+        "SELECT id, transcript FROM captures WHERE id = ?",
+        (capture.id,),
+    ).fetchone()
+
+    assert capture_row is not None
+    assert capture_row["id"] == capture.id
+    assert capture_row["transcript"] == capture.transcript
+
+    assert projects.get(project.id) == project
+
+    # Deleting the same note again should report that it no longer exists.
+    assert notes.delete(deleted.id) is False
+    assert notes.list_by_project(project.id) == [kept]
+
+
+def test_delete_returns_false_for_unknown_note(
+    database: Database,
+    notes: NoteRepository,
+) -> None:
+    assert notes.delete(123) is False
     assert not database.connection.in_transaction
 
-    created = notes.create_many(capture.id, [valid])
 
-    assert len(created) == 1
-    assert notes.list_by_project(project.id) == created
+def test_delete_rolls_back_on_database_failure(
+    database: Database,
+    projects: ProjectRepository,
+    captures: CaptureRepository,
+    notes: NoteRepository,
+) -> None:
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A thought")
+
+    original = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Keep this note",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            )
+        ],
+    )[0]
+
+    database.connection.execute("""
+        CREATE TRIGGER reject_note_deletion
+        BEFORE DELETE ON notes
+        BEGIN
+            SELECT RAISE(ABORT, 'Simulated deletion failure');
+        END
+        """)
+    database.connection.commit()
+
+    with pytest.raises(NoteStorageError) as caught:
+        notes.delete(original.id)
+
+    assert isinstance(caught.value.__cause__, sqlite3.IntegrityError)
+    assert not database.connection.in_transaction
+    assert notes.list_by_project(project.id) == [original]
+
+    database.connection.execute("DROP TRIGGER reject_note_deletion")
+    database.connection.commit()
+
+    assert notes.delete(original.id) is True
+    assert notes.list_by_project(project.id) == []
+
+
+# Cascade and persistence tests
 
 
 def test_delete_project_cascades_to_notes(

@@ -27,6 +27,7 @@ from devsnap.session_state import SessionState
 from devsnap.wiring import (
     connect_processing_flow,
     connect_project_flow,
+    connect_note_flow,
     connect_project_note_flow,
 )
 
@@ -94,6 +95,8 @@ class DevSnapApplication:
             sidebar=self.window.project_sidebar,
             window=self.window,
         )
+
+        connect_note_flow(controller=self.note_controller, window=self.window)
 
         connect_project_note_flow(
             projects=self.project_controller, note_controller=self.note_controller

@@ -63,10 +63,71 @@ class NoteRepository:
             for row in rows
         ]
 
+    def update(self, note_id: int, draft: NoteDraft) -> bool:
+        try:
+            self._validate_draft(draft)
+
+            with self._connection:
+                cursor = self._connection.execute(
+                    """
+                    UPDATE notes
+                    SET content = ?,
+                        category = ?,
+                        priority = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        draft.content,
+                        draft.category.value,
+                        draft.priority.value,
+                        note_id,
+                    ),
+                )
+
+        except (sqlite3.Error, ValueError) as error:
+            raise NoteStorageError(
+                f"Could not update note with id: {note_id}"
+            ) from error
+
+        return cursor.rowcount > 0
+
+    def set_done(self, note_id: int, is_done: bool) -> bool:
+        try:
+            with self._connection:
+                cursor = self._connection.execute(
+                    """
+                    UPDATE notes
+                    SET is_done = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        is_done,
+                        note_id,
+                    ),
+                )
+        except sqlite3.Error as error:
+            raise NoteStorageError("Could not mark note's completion flag") from error
+
+        return cursor.rowcount > 0
+
+    def delete(self, note_id: int) -> bool:
+        try:
+            with self._connection:
+                cursor = self._connection.execute(
+                    """
+                    DELETE FROM notes
+                    WHERE id = ?
+                    """,
+                    (note_id,),
+                )
+        except sqlite3.Error as error:
+            raise NoteStorageError("Could not delete note.") from error
+
+        return cursor.rowcount > 0
+
     def _insert_note(self, capture_id: int, note: NoteDraft) -> Note:
 
-        if not note.content.strip():
-            raise ValueError("Content should not be empty")
+        self._validate_draft(note)
 
         created_at = datetime.now(timezone.utc)
 
@@ -99,3 +160,7 @@ class NoteRepository:
             is_done=False,
             created_at=created_at,
         )
+
+    def _validate_draft(self, draft: NoteDraft) -> None:
+        if not draft.content.strip():
+            raise ValueError("Content should not be empty")

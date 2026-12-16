@@ -32,7 +32,7 @@ from devsnap.repositories.note_repository import (
     NoteStorageError,
 )
 from devsnap.session_state import SessionState
-from devsnap.wiring import connect_processing_flow
+from devsnap.wiring import connect_processing_flow, connect_note_flow
 
 
 @pytest.fixture
@@ -121,6 +121,11 @@ def connected_flow(controller_setup, session):
         note_controller=note_controller,
         transcription_worker=transcription_worker,
         extraction_worker=extraction_worker,
+        window=window,
+    )
+
+    connect_note_flow(
+        controller=note_controller,
         window=window,
     )
 

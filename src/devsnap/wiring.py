@@ -53,7 +53,6 @@ def connect_processing_flow(
     processing_controller.storage_error_occurred.connect(window.show_storage_error)
 
     # UI feedback: show saved notes
-    note_controller.notes_changed.connect(window.show_notes)
     processing_controller.notes_saved.connect(note_controller.load_notes)
 
 
@@ -77,6 +76,18 @@ def connect_project_flow(
 
     # UI feedback: display project management errors
     controller.error_occurred.connect(window.show_project_error)
+
+
+def connect_note_flow(controller: NoteController, window: MainWindow) -> None:
+    """Connect note management requests and UI updates"""
+    # User requests: update, set done, delete
+    window.note_update_requested.connect(controller.update_note)
+    window.note_completion_requested.connect(controller.set_note_done)
+    window.note_deletion_requested.connect(controller.delete_note)
+
+    # UI feedback
+    controller.notes_changed.connect(window.show_notes)
+    controller.error_occurred.connect(window.show_note_error)
 
 
 def connect_project_note_flow(
