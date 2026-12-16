@@ -1,6 +1,7 @@
 from PySide6.QtCore import QObject, Signal, Slot
 
-from devsnap.repositories.note_repository import NoteRepository
+from devsnap.entities import NoteDraft
+from devsnap.repositories.note_repository import NoteRepository, NoteStorageError
 from devsnap.session_state import SessionState
 
 
@@ -10,6 +11,7 @@ class NoteController(QObject):
     """
 
     notes_changed = Signal(object)
+    error_occurred = Signal(str)
 
     def __init__(self, repository: NoteRepository, session: SessionState) -> None:
         super().__init__()
@@ -27,3 +29,39 @@ class NoteController(QObject):
             notes = self._repository.list_by_project(project_id)
 
         self.notes_changed.emit(notes)
+
+    @Slot(int, object)
+    def update_note(self, note_id: int, draft: NoteDraft) -> None:
+        try:
+            is_updated = self._repository.update(note_id, draft)
+        except NoteStorageError as error:
+            self.error_occurred.emit(str(error))
+            return
+
+        self._handle_result(is_updated)
+
+    @Slot(int, bool)
+    def set_note_done(self, note_id: int, is_done: bool) -> None:
+        try:
+            is_updated = self._repository.set_done(note_id, is_done)
+        except NoteStorageError as error:
+            self.error_occurred.emit(str(error))
+            return
+
+        self._handle_result(is_updated)
+
+    @Slot(int)
+    def delete_note(self, note_id: int) -> None:
+        try:
+            is_deleted = self._repository.delete(note_id)
+        except NoteStorageError as error:
+            self.error_occurred.emit(str(error))
+            return
+
+        self._handle_result(is_deleted)
+
+    def _handle_result(self, success: bool) -> None:
+        if not success:
+            self.error_occurred.emit("Note doesn't exist")
+        else:
+            self.load_notes()
