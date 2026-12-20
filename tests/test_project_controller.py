@@ -1,10 +1,8 @@
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import pytest
 
 from devsnap.controllers.project_controller import ProjectController
-from devsnap.storage.database import Database
 from devsnap.entities import Project
 from devsnap.repositories.project_repository import ProjectRepository
 from devsnap.session_state import SessionState
@@ -37,21 +35,11 @@ class ControllerEvents:
 
 
 @pytest.fixture
-def repository() -> Iterator[ProjectRepository]:
-    database = Database(":memory:")
-
-    try:
-        yield ProjectRepository(database.connection)
-    finally:
-        database.close()
-
-
-@pytest.fixture
 def controller(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     session: SessionState,
 ) -> ProjectController:
-    return ProjectController(repository, session)
+    return ProjectController(project_repository, session)
 
 
 @pytest.fixture
@@ -99,12 +87,12 @@ def test_load_empty_projects(
 
 
 def test_load_projects_does_not_activate_one(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    zebra = repository.create("Zebra")
-    alpha = repository.create("Alpha")
+    zebra = project_repository.create("Zebra")
+    alpha = project_repository.create("Alpha")
 
     controller.load_projects()
 
@@ -117,13 +105,13 @@ def test_load_projects_does_not_activate_one(
 
 
 def test_create_persists_and_activates_project(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
     controller.create_project("DevSnap")
 
-    projects = repository.list_all()
+    projects = project_repository.list_all()
     assert len(projects) == 1
 
     created = projects[0]
@@ -132,17 +120,17 @@ def test_create_persists_and_activates_project(
 
 
 def test_create_new_project_replaces_active_project(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    first = repository.create("First")
+    first = project_repository.create("First")
     controller.select_project(first.id)
     events.clear()
 
     controller.create_project("Second")
 
-    projects = repository.list_all()
+    projects = project_repository.list_all()
     second = next(project for project in projects if project.name == "Second")
 
     assert_refresh(events, [first, second], second)
@@ -150,22 +138,22 @@ def test_create_new_project_replaces_active_project(
 
 @pytest.mark.parametrize("invalid_name", ["", "   ", "existing"])
 def test_invalid_creation_preserves_data_and_active_project(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
     invalid_name: str,
 ) -> None:
-    existing = repository.create("Existing")
+    existing = project_repository.create("Existing")
     controller.select_project(existing.id)
     events.clear()
 
     controller.create_project(invalid_name)
 
     assert_error_only(events)
-    assert repository.list_all() == [existing]
+    assert project_repository.list_all() == [existing]
 
     # A later mutation reveals whether the active project was preserved.
-    other = repository.create("Other")
+    other = project_repository.create("Other")
     events.clear()
     controller.delete_project(other.id)
 
@@ -176,11 +164,11 @@ def test_invalid_creation_preserves_data_and_active_project(
 
 
 def test_select_existing_project(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    project = repository.create("DevSnap")
+    project = project_repository.create("DevSnap")
 
     controller.select_project(project.id)
 
@@ -190,11 +178,11 @@ def test_select_existing_project(
 
 
 def test_select_missing_project_reports_error_and_refreshes_list(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    existing = repository.create("Existing")
+    existing = project_repository.create("Existing")
     controller.select_project(existing.id)
     events.clear()
 
@@ -205,7 +193,7 @@ def test_select_missing_project_reports_error_and_refreshes_list(
     assert events.project_lists == [[existing]]
 
     # Verify the failed selection did not replace the active project.
-    other = repository.create("Other")
+    other = project_repository.create("Other")
     events.clear()
     controller.delete_project(other.id)
 
@@ -216,45 +204,45 @@ def test_select_missing_project_reports_error_and_refreshes_list(
 
 
 def test_rename_active_project_updates_snapshot_and_list_order(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    active = repository.create("Alpha")
-    other = repository.create("Middle")
+    active = project_repository.create("Alpha")
+    other = project_repository.create("Middle")
     controller.select_project(active.id)
     events.clear()
 
     controller.rename_project(active.id, "Zebra")
 
     renamed = Project(id=active.id, name="Zebra")
-    assert repository.get(active.id) == renamed
+    assert project_repository.get(active.id) == renamed
     assert_refresh(events, [other, renamed], renamed)
 
 
 def test_rename_other_project_preserves_active_project(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    active = repository.create("Active")
-    other = repository.create("Other")
+    active = project_repository.create("Active")
+    other = project_repository.create("Other")
     controller.select_project(active.id)
     events.clear()
 
     controller.rename_project(other.id, "Renamed")
 
     renamed = Project(id=other.id, name="Renamed")
-    assert repository.get(other.id) == renamed
+    assert project_repository.get(other.id) == renamed
     assert_refresh(events, [active, renamed], active)
 
 
 def test_rename_without_active_project_keeps_none(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    project = repository.create("Original")
+    project = project_repository.create("Original")
 
     controller.rename_project(project.id, "Renamed")
 
@@ -264,20 +252,20 @@ def test_rename_without_active_project_keeps_none(
 
 @pytest.mark.parametrize("invalid_name", ["", "   ", "other"])
 def test_invalid_rename_preserves_data_and_active_project(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
     invalid_name: str,
 ) -> None:
-    active = repository.create("Active")
-    other = repository.create("Other")
+    active = project_repository.create("Active")
+    other = project_repository.create("Other")
     controller.select_project(active.id)
     events.clear()
 
     controller.rename_project(active.id, invalid_name)
 
     assert_error_only(events)
-    assert repository.list_all() == [active, other]
+    assert project_repository.list_all() == [active, other]
 
     events.clear()
     controller.delete_project(other.id)
@@ -286,19 +274,19 @@ def test_invalid_rename_preserves_data_and_active_project(
 
 
 def test_rename_missing_project_reports_error(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    active = repository.create("Active")
-    other = repository.create("Other")
+    active = project_repository.create("Active")
+    other = project_repository.create("Other")
     controller.select_project(active.id)
     events.clear()
 
     controller.rename_project(other.id + 1000, "Renamed")
 
     assert_error_only(events)
-    assert repository.list_all() == [active, other]
+    assert project_repository.list_all() == [active, other]
 
     events.clear()
     controller.delete_project(other.id)
@@ -310,62 +298,62 @@ def test_rename_missing_project_reports_error(
 
 
 def test_delete_active_project_clears_active_project(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    active = repository.create("Active")
-    other = repository.create("Other")
+    active = project_repository.create("Active")
+    other = project_repository.create("Other")
     controller.select_project(active.id)
     events.clear()
 
     controller.delete_project(active.id)
 
-    assert repository.get(active.id) is None
+    assert project_repository.get(active.id) is None
     assert_refresh(events, [other], None)
 
 
 def test_delete_other_project_preserves_active_project(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    active = repository.create("Active")
-    other = repository.create("Other")
+    active = project_repository.create("Active")
+    other = project_repository.create("Other")
     controller.select_project(active.id)
     events.clear()
 
     controller.delete_project(other.id)
 
-    assert repository.get(other.id) is None
+    assert project_repository.get(other.id) is None
     assert_refresh(events, [active], active)
 
 
 def test_delete_without_active_project_keeps_none(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    project = repository.create("Project")
+    project = project_repository.create("Project")
 
     controller.delete_project(project.id)
 
-    assert repository.list_all() == []
+    assert project_repository.list_all() == []
     assert_refresh(events, [], None)
 
 
 def test_delete_missing_project_reports_error_and_preserves_active(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    active = repository.create("Active")
+    active = project_repository.create("Active")
     controller.select_project(active.id)
     events.clear()
 
     controller.delete_project(active.id + 1000)
 
-    assert repository.list_all() == [active]
+    assert project_repository.list_all() == [active]
     assert events.project_lists == [[active]]
     assert events.active_projects == [active]
     assert len(events.errors) == 1
@@ -373,15 +361,15 @@ def test_delete_missing_project_reports_error_and_preserves_active(
 
 
 def test_delete_already_missing_active_project_clears_stale_state(
-    repository: ProjectRepository,
+    project_repository: ProjectRepository,
     controller: ProjectController,
     events: ControllerEvents,
 ) -> None:
-    active = repository.create("Active")
+    active = project_repository.create("Active")
     controller.select_project(active.id)
 
     # Simulate deletion outside the controller.
-    repository.delete(active.id)
+    project_repository.delete(active.id)
     events.clear()
 
     controller.delete_project(active.id)

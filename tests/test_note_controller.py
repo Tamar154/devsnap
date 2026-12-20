@@ -1,5 +1,4 @@
 from collections import Counter
-from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from unittest.mock import Mock, patch
 
@@ -8,11 +7,8 @@ import pytest
 from devsnap.controllers.note_controller import NoteController
 from devsnap.controllers.project_controller import ProjectController
 from devsnap.entities import Note, NoteCategory, NoteDraft, NotePriority, Project
-from devsnap.repositories.capture_repository import CaptureRepository
 from devsnap.repositories.note_repository import NoteRepository, NoteStorageError
-from devsnap.repositories.project_repository import ProjectRepository
 from devsnap.session_state import SessionState
-from devsnap.storage.database import Database
 from devsnap.wiring import connect_project_note_flow
 
 
@@ -52,32 +48,8 @@ class ProjectNotes:
 
 
 @pytest.fixture
-def database() -> Iterator[Database]:
-    db = Database(":memory:")
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-@pytest.fixture
-def repository(database):
-    return NoteRepository(database.connection)
-
-
-@pytest.fixture
-def projects(database):
-    return ProjectRepository(database.connection)
-
-
-@pytest.fixture
-def session():
-    return SessionState()
-
-
-@pytest.fixture
-def controller(repository, session):
-    return NoteController(repository, session)
+def controller(note_repository, session):
+    return NoteController(note_repository, session)
 
 
 @pytest.fixture
@@ -91,18 +63,18 @@ def events(controller):
 
 
 @pytest.fixture
-def project_controller(projects, session, controller):
-    project_controller = ProjectController(projects, session)
+def project_controller(project_repository, session, controller):
+    project_controller = ProjectController(project_repository, session)
     connect_project_note_flow(project_controller, controller)
     return project_controller
 
 
 @pytest.fixture
-def dataset(database, projects, repository, session):
-    project = projects.create("DevSnap")
-    capture = CaptureRepository(database.connection).create(project.id, "Thoughts")
+def dataset(capture_repository, project_repository, note_repository, session):
+    project = project_repository.create("DevSnap")
+    capture = capture_repository.create(project.id, "Thoughts")
 
-    bug, low_bug, done_bug, idea, task = repository.create_many(
+    bug, low_bug, done_bug, idea, task = note_repository.create_many(
         capture.id,
         [
             NoteDraft("Fix login", NoteCategory.BUG, NotePriority.HIGH),
@@ -112,7 +84,7 @@ def dataset(database, projects, repository, session):
             NoteDraft("Write tests", NoteCategory.TASK, NotePriority.MEDIUM),
         ],
     )
-    assert repository.set_done(done_bug.id, True)
+    assert note_repository.set_done(done_bug.id, True)
     session.active_project = project
 
     return ProjectNotes(
@@ -121,12 +93,10 @@ def dataset(database, projects, repository, session):
 
 
 @pytest.fixture
-def other_project(database, projects, repository):
-    project = projects.create("Other")
-    capture = CaptureRepository(database.connection).create(
-        project.id, "Other thoughts"
-    )
-    bug, low_bug, done_bug, idea = repository.create_many(
+def other_project(capture_repository, project_repository, note_repository):
+    project = project_repository.create("Other")
+    capture = capture_repository.create(project.id, "Other thoughts")
+    bug, low_bug, done_bug, idea = note_repository.create_many(
         capture.id,
         [
             NoteDraft("Fix other login", NoteCategory.BUG, NotePriority.HIGH),
@@ -135,7 +105,7 @@ def other_project(database, projects, repository):
             NoteDraft("Improve settings", NoteCategory.IDEA, NotePriority.LOW),
         ],
     )
-    assert repository.set_done(done_bug.id, True)
+    assert note_repository.set_done(done_bug.id, True)
     return ProjectNotes(project, bug, low_bug, replace(done_bug, is_done=True), idea)
 
 
@@ -187,8 +157,8 @@ def test_load_notes_for_active_project(controller, dataset, events):
     assert_view(events, dataset.open_notes, dataset.open_notes)
 
 
-def test_load_notes_for_empty_project(controller, projects, session, events):
-    session.active_project = projects.create("Empty")
+def test_load_notes_for_empty_project(controller, project_repository, session, events):
+    session.active_project = project_repository.create("Empty")
 
     controller.load_notes()
 
@@ -196,8 +166,8 @@ def test_load_notes_for_empty_project(controller, projects, session, events):
 
 
 def test_no_active_project_does_not_query_repository():
-    repository = Mock(spec=NoteRepository)
-    controller = NoteController(repository, SessionState())
+    note_repository = Mock(spec=NoteRepository)
+    controller = NoteController(note_repository, SessionState())
     events = NoteEvents()
     controller.notes_changed.connect(events.notes.append)
     controller.category_counts_changed.connect(events.categories.append)
@@ -217,7 +187,7 @@ def test_no_active_project_does_not_query_repository():
     assert_view(events, [], [])
 
     # No database access should occur when there is no active project.
-    assert repository.method_calls == []
+    assert note_repository.method_calls == []
 
 
 def test_clearing_active_project_clears_view(controller, dataset, session, events):
@@ -253,7 +223,7 @@ def test_switching_projects_refreshes_notes_and_counts(
 
 
 def test_deleting_active_project_clears_view(
-    project_controller, dataset, events, repository, session
+    project_controller, dataset, events, note_repository, session
 ):
     project_controller.select_project(dataset.project.id)
     assert_view(events, dataset.open_notes, dataset.open_notes)
@@ -262,7 +232,7 @@ def test_deleting_active_project_clears_view(
 
     assert session.active_project is None
     assert_view(events, [], [])
-    assert repository.list_notes(dataset.project.id, show_done=True) == []
+    assert note_repository.list_notes(dataset.project.id, show_done=True) == []
 
 
 # Filter behavior
@@ -358,15 +328,8 @@ def test_completion_filter_combines_with_other_filters(
     ],
 )
 def test_filters_survive_project_switch(
-    controller,
-    project_controller,
-    dataset,
-    other_project,
-    events,
-    show_done,
-    category,
-    priority,
-    visible_names,
+    controller, project_controller, dataset, other_project, events,
+    show_done, category, priority, visible_names,
 ):
     controller.set_category(category)
     controller.set_priority(priority)
@@ -387,9 +350,7 @@ def test_filters_survive_project_switch(
 # Note management
 
 
-def test_update_note_refreshes_notes_and_counts(
-    controller, repository, dataset, draft, events
-):
+def test_update_note_refreshes_notes_and_counts(controller, note_repository, dataset, draft, events):
     controller.load_notes()
     assert_view(events, dataset.open_notes, dataset.open_notes)
 
@@ -401,12 +362,9 @@ def test_update_note_refreshes_notes_and_counts(
         category=draft.category,
         priority=draft.priority,
     )
-    expected = [
-        updated,
-        *[note for note in dataset.open_notes if note.id != dataset.bug.id],
-    ]
+    expected = [updated, *[note for note in dataset.open_notes if note.id != dataset.bug.id]]
     assert_view(events, expected, expected)
-    assert set(repository.list_notes(dataset.project.id)) == set(expected)
+    assert set(note_repository.list_notes(dataset.project.id)) == set(expected)
 
 
 def test_edit_can_move_note_out_of_selected_filter(controller, dataset, draft, events):
@@ -422,17 +380,12 @@ def test_edit_can_move_note_out_of_selected_filter(controller, dataset, draft, e
         category=draft.category,
         priority=draft.priority,
     )
-    eligible = [
-        updated,
-        *[note for note in dataset.open_notes if note.id != dataset.bug.id],
-    ]
+    eligible = [updated, *[note for note in dataset.open_notes if note.id != dataset.bug.id]]
     assert_view(events, [], eligible, NoteCategory.BUG)
 
 
 @pytest.mark.parametrize("show_done", [False, True])
-def test_completion_and_reopening_refresh_view(
-    controller, repository, dataset, events, show_done
-):
+def test_completion_and_reopening_refresh_view(controller, note_repository, dataset, events, show_done):
     controller.set_show_done(show_done)
     events.clear()
 
@@ -443,18 +396,16 @@ def test_completion_and_reopening_refresh_view(
     if show_done:
         expected += [completed, dataset.done_bug]
     assert_view(events, expected, expected)
-    assert completed in repository.list_notes(dataset.project.id, show_done=True)
+    assert completed in note_repository.list_notes(dataset.project.id, show_done=True)
 
     controller.set_note_done(dataset.bug.id, False)
 
     expected = dataset.all_notes if show_done else dataset.open_notes
     assert_view(events, expected, expected)
-    assert dataset.bug in repository.list_notes(dataset.project.id, show_done=True)
+    assert dataset.bug in note_repository.list_notes(dataset.project.id, show_done=True)
 
 
-def test_delete_note_refreshes_notes_and_counts(
-    controller, repository, dataset, events
-):
+def test_delete_note_refreshes_notes_and_counts(controller, note_repository, dataset, events):
     controller.load_notes()
     assert_view(events, dataset.open_notes, dataset.open_notes)
 
@@ -462,9 +413,9 @@ def test_delete_note_refreshes_notes_and_counts(
 
     expected = [note for note in dataset.open_notes if note.id != dataset.bug.id]
     assert_view(events, expected, expected)
-    assert {
-        note.id for note in repository.list_notes(dataset.project.id, show_done=True)
-    } == {note.id for note in [*expected, dataset.done_bug]}
+    assert {note.id for note in note_repository.list_notes(dataset.project.id, show_done=True)} == {
+        note.id for note in [*expected, dataset.done_bug]
+    }
 
 
 @pytest.mark.parametrize(
@@ -475,9 +426,7 @@ def test_delete_note_refreshes_notes_and_counts(
         (NoteCategory.BUG, NotePriority.HIGH, ()),
     ],
 )
-def test_filters_survive_deletion(
-    controller, dataset, events, category, priority, visible_ids
-):
+def test_filters_survive_deletion(controller, dataset, events, category, priority, visible_ids):
     controller.set_category(category)
     controller.set_priority(priority)
     events.clear()
@@ -490,12 +439,12 @@ def test_filters_survive_deletion(
 
 
 def test_delete_last_note_clears_view(
-    controller, repository, database, projects, session, events
+    controller, note_repository, capture_repository, project_repository, session, events
 ):
-    project = projects.create("Single note")
+    project = project_repository.create("Single note")
     session.active_project = project
-    capture = CaptureRepository(database.connection).create(project.id, "A thought")
-    note = repository.create_many(
+    capture = capture_repository.create(project.id, "A thought")
+    note = note_repository.create_many(
         capture.id, [NoteDraft("Fix login", NoteCategory.BUG, NotePriority.HIGH)]
     )[0]
     controller.load_notes()
@@ -504,7 +453,7 @@ def test_delete_last_note_clears_view(
     controller.delete_note(note.id)
 
     assert_view(events, [], [])
-    assert repository.list_notes(project.id, show_done=True) == []
+    assert note_repository.list_notes(project.id, show_done=True) == []
 
 
 # Error handling
@@ -527,15 +476,13 @@ def test_nonexistent_note_reports_error(controller, dataset, events, draft, oper
 
 @pytest.mark.parametrize("operation", ["update", "set_done", "delete"])
 def test_storage_error_does_not_refresh_and_controller_recovers(
-    controller, repository, dataset, events, draft, operation
+    controller, note_repository, dataset, events, draft, operation
 ):
     controller.load_notes()
     assert_view(events, dataset.open_notes, dataset.open_notes)
 
     # Simulate failure at the repository boundary, not a particular SQL query.
-    with patch.object(
-        repository, operation, side_effect=NoteStorageError("Save failed.")
-    ):
+    with patch.object(note_repository, operation, side_effect=NoteStorageError("Save failed.")):
         if operation == "update":
             controller.update_note(dataset.bug.id, draft)
         elif operation == "set_done":
@@ -547,9 +494,7 @@ def test_storage_error_does_not_refresh_and_controller_recovers(
     assert events.notes == []
     assert events.categories == []
     assert events.priorities == []
-    assert set(repository.list_notes(dataset.project.id, show_done=True)) == set(
-        dataset.all_notes
-    )
+    assert set(note_repository.list_notes(dataset.project.id, show_done=True)) == set(dataset.all_notes)
     events.clear()
 
     # Retry the same action against the working repository.

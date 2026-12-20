@@ -1,37 +1,26 @@
 from collections import Counter
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 from unittest.mock import Mock, patch
 from typing import cast
+
 import numpy as np
 import pytest
 from PySide6.QtCore import QObject, Signal
 
-from devsnap.input.hotkey import HotKeyListener
 from devsnap.audio.audio_recorder import AudioRecorder, SAMPLE_RATE
 from devsnap.controllers.note_controller import NoteController
 from devsnap.controllers.processing_controller import AppState, ProcessingController
-from devsnap.entities import (
-    Capture,
-    Note,
-    NoteCategory,
-    NoteDraft,
-    NotePriority,
-    Project,
-)
+from devsnap.entities import Capture, Note, NoteCategory, NoteDraft, NotePriority, Project
 from devsnap.extraction.extraction_worker import ExtractionWorker
 from devsnap.extraction.note_extractor import NoteExtractionError, NoteExtractor
-from devsnap.repositories.capture_repository import (
-    CaptureRepository,
-    CaptureStorageError,
-)
+from devsnap.repositories.capture_repository import CaptureRepository, CaptureStorageError
 from devsnap.repositories.note_repository import NoteRepository
-from devsnap.repositories.project_repository import ProjectRepository
+from devsnap.input.hotkey import HotKeyListener
 from devsnap.session_state import SessionState
-from devsnap.storage.database import Database
 from devsnap.transcription.transcriber import Transcriber
 from devsnap.transcription.transcription_worker import TranscriptionWorker
 from devsnap.wiring import connect_note_flow, connect_processing_flow
+
 
 TRANSCRIPT = "Fix the login validation."
 SUCCESS_STATES = [
@@ -101,15 +90,6 @@ class ConnectedFlow:
 
 
 @pytest.fixture
-def database() -> Iterator[Database]:
-    db = Database(":memory:")
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-@pytest.fixture
 def extracted_notes() -> list[NoteDraft]:
     return [
         NoteDraft("Fix the login validation.", NoteCategory.BUG, NotePriority.HIGH),
@@ -118,16 +98,14 @@ def extracted_notes() -> list[NoteDraft]:
 
 
 @pytest.fixture
-def pipeline(database) -> Pipeline:
-    project = ProjectRepository(database.connection).create("Test project")
-    session = SessionState(active_project=project)
-    captures = CaptureRepository(database.connection)
-    notes = NoteRepository(database.connection)
+def pipeline(database, session, project_repository, capture_repository, note_repository) -> Pipeline:
+    project = project_repository.create("Test project")
+    session.active_project = project
 
     recorder = Mock(spec=AudioRecorder)
     recorder.stop.return_value = np.ones(SAMPLE_RATE, dtype=np.float32)
 
-    controller = ProcessingController(recorder, captures, notes, session)
+    controller = ProcessingController(recorder, capture_repository, note_repository, session)
 
     events = ProcessingEvents()
     controller.state_changed.connect(events.states.append)
@@ -139,12 +117,12 @@ def pipeline(database) -> Pipeline:
     # Read the real database at emission time: the notification must arrive
     # only after notes have been persisted.
     def record_saved() -> None:
-        events.saved_snapshots.append(notes.list_notes(project.id, show_done=True))
+        events.saved_snapshots.append(note_repository.list_notes(project.id, show_done=True))
         events.saved_in_transaction.append(database.connection.in_transaction)
 
     controller.notes_saved.connect(record_saved)
 
-    return Pipeline(controller, project, session, captures, notes, recorder, events)
+    return Pipeline(controller, project, session, capture_repository, note_repository, recorder, events)
 
 
 @pytest.fixture
@@ -174,14 +152,8 @@ def connected_flow(pipeline, extracted_notes) -> ConnectedFlow:
 
     # Keep all QObject instances alive for the duration of the test.
     return ConnectedFlow(
-        pipeline,
-        hotkey,
-        transcriber,
-        extractor,
-        window,
-        transcription_worker,
-        extraction_worker,
-        note_controller,
+        pipeline, hotkey, transcriber, extractor, window,
+        transcription_worker, extraction_worker, note_controller,
     )
 
 
@@ -261,7 +233,9 @@ def test_capture_storage_failure_does_not_request_extraction(pipeline):
     assert events.transcripts == [TRANSCRIPT]
     assert len(events.storage_errors) == 1
     assert "Database error" in events.storage_errors[0]
-    assert events.states == [AppState.RECORDING, AppState.TRANSCRIBING, AppState.READY]
+    assert events.states == [
+        AppState.RECORDING, AppState.TRANSCRIBING, AppState.READY
+    ]
 
 
 @pytest.mark.parametrize("transcript", ["", "   ", "\n\t"])
@@ -316,9 +290,7 @@ def test_extraction_result_ignored_outside_extracting(
     prior_states = list(pipeline.events.states)
 
     if completion:
-        pipeline.controller.on_extraction_completed(
-            existing_capture.id, extracted_notes
-        )
+        pipeline.controller.on_extraction_completed(existing_capture.id, extracted_notes)
     else:
         pipeline.controller.on_extraction_failed("Unexpected failure")
 
@@ -369,13 +341,13 @@ def test_duplicate_extraction_completion_does_not_save_twice(pipeline, extracted
 
 @pytest.mark.parametrize("empty", [False, True])
 def test_connected_extraction_preserves_and_refreshes_project_notes(
-    connected_flow, existing_note, extracted_notes, database, empty
+    connected_flow, existing_note, extracted_notes, project_repository, empty
 ):
     flow = connected_flow
     pipeline = flow.pipeline
 
     # Another project's note must never appear in the refreshed list or counts.
-    other_project = ProjectRepository(database.connection).create("Other project")
+    other_project = project_repository.create("Other project")
     other_capture = pipeline.captures.create(other_project.id, "Other thought")
     other_notes = pipeline.notes.create_many(
         other_capture.id,
@@ -431,12 +403,8 @@ def test_connected_extraction_respects_selected_filters(
 
     flow.window.show_notes.assert_called_once_with([bug])
     flow.window.show_category_counts.assert_called_once_with(
-        {
-            category: int(
-                category in (NoteCategory.BUG, NoteCategory.TASK, NoteCategory.IDEA)
-            )
-            for category in NoteCategory
-        }
+        {category: int(category in (NoteCategory.BUG, NoteCategory.TASK, NoteCategory.IDEA))
+         for category in NoteCategory}
     )
     flow.window.show_priority_counts.assert_called_once_with(
         {priority: int(priority is NotePriority.HIGH) for priority in NotePriority}
@@ -458,9 +426,7 @@ def test_connected_transcription_failure_does_not_extract_or_save(connected_flow
     assert pipeline.events.saved_snapshots == []
     assert pipeline.events.errors == ["Transcription failed"]
     assert pipeline.events.states == [
-        AppState.RECORDING,
-        AppState.TRANSCRIBING,
-        AppState.READY,
+        AppState.RECORDING, AppState.TRANSCRIBING, AppState.READY
     ]
     assert_no_refresh(flow.window)
     flow.window.show_error.assert_called_once_with("Transcription failed")
@@ -517,9 +483,7 @@ def test_extraction_failure_preserves_transcript_and_recovers(
 
     assert len(pipeline.saved_captures()) == 3
     new_capture = pipeline.saved_captures()[0]
-    new_notes = [
-        note for note in pipeline.saved_notes() if note.capture_id == new_capture.id
-    ]
+    new_notes = [note for note in pipeline.saved_notes() if note.capture_id == new_capture.id]
     assert_saved_drafts(new_notes, new_capture, extracted_notes)
     assert_refreshed_view(flow.window, [existing_note, *new_notes])
     assert len(pipeline.events.errors) == 1
