@@ -88,6 +88,7 @@ def connect_note_flow(controller: NoteController, window: MainWindow) -> None:
     # User request to show by category and priority
     window.category_changed.connect(controller.set_category)
     window.priority_changed.connect(controller.set_priority)
+    window.show_done_changed.connect(controller.set_show_done)
 
     # UI feedback
     controller.notes_changed.connect(window.show_notes)

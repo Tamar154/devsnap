@@ -14,6 +14,7 @@ class NoteController(QObject):
     notes_changed = Signal(object)
     category_counts_changed = Signal(object)
     priority_counts_changed = Signal(object)
+    show_done_changed = Signal(bool)
     error_occurred = Signal(str)
 
     def __init__(self, repository: NoteRepository, session: SessionState) -> None:
@@ -23,6 +24,7 @@ class NoteController(QObject):
         self._session = session
         self._category: NoteCategory | None = None
         self._priority: NotePriority | None = None
+        self._show_done: bool = False
 
     @Slot()
     def load_notes(self) -> None:
@@ -34,7 +36,10 @@ class NoteController(QObject):
             priority_counts = {priority: 0 for priority in NotePriority}
         else:
             notes = self._repository.list_notes(
-                project_id, category=self._category, priority=self._priority
+                project_id,
+                category=self._category,
+                priority=self._priority,
+                show_done=self._show_done,
             )
             category_counts = self._repository.get_category_counts(project_id)
             priority_counts = self._repository.get_priority_counts(
@@ -44,6 +49,7 @@ class NoteController(QObject):
         self.notes_changed.emit(notes)
         self.category_counts_changed.emit(category_counts)
         self.priority_counts_changed.emit(priority_counts)
+        self.show_done_changed.emit(self._show_done)
 
     @Slot(object)
     def set_category(self, category: NoteCategory | None) -> None:
@@ -53,6 +59,11 @@ class NoteController(QObject):
     @Slot(object)
     def set_priority(self, priority: NotePriority | None) -> None:
         self._priority = priority
+        self.load_notes()
+
+    @Slot(object)
+    def set_show_done(self, done: bool) -> None:
+        self._show_done = done
         self.load_notes()
 
     @Slot(int, object)

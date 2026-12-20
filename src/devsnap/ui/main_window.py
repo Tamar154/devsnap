@@ -42,6 +42,7 @@ class MainWindow(QWidget):
     note_deletion_requested = Signal(int)
     category_changed = Signal(object)
     priority_changed = Signal(object)
+    show_done_changed = Signal(bool)
 
     def __init__(self) -> None:
         super().__init__()
@@ -58,6 +59,7 @@ class MainWindow(QWidget):
         self._notes_list = self._create_notes_list()
         self._category_bar = self._create_category_bar()
         self._priority_bar = self._create_priority_bar()
+        self._show_done_checkbox = self._create_show_done_checkbox()
 
         self._build_layout()
 
@@ -74,6 +76,7 @@ class MainWindow(QWidget):
         self._notes_list.setEnabled(is_ready)
         self._category_bar.setEnabled(is_ready)
         self._priority_bar.setEnabled(is_ready)
+        self._show_done_checkbox.setEnabled(is_ready)
 
     @Slot(str)
     def show_transcript(self, transcript: str) -> None:
@@ -181,6 +184,14 @@ class MainWindow(QWidget):
         layout.addWidget(delete_button)
 
         return widget
+
+    def _create_show_done_checkbox(self) -> QCheckBox:
+        checkbox = QCheckBox("Show done")
+        checkbox.setChecked(False)
+
+        checkbox.toggled.connect(self.show_done_changed.emit)
+
+        return checkbox
 
     def _edit_note(self, note: Note) -> None:
         dialog = QDialog(self)
@@ -358,7 +369,12 @@ class MainWindow(QWidget):
         content_layout.addWidget(self._transcript_box)
         content_layout.addWidget(QLabel("Saved Notes"))
         content_layout.addWidget(self._category_bar)
-        content_layout.addWidget(self._priority_bar)
+
+        priority_row = QHBoxLayout()
+        priority_row.addWidget(self._priority_bar, 1)
+        priority_row.addWidget(self._show_done_checkbox)
+
+        content_layout.addLayout(priority_row)
         content_layout.addWidget(self._notes_list, 1)
 
         root_layout = QHBoxLayout(self)

@@ -34,6 +34,7 @@ class NoteRepository:
         project_id: int,
         category: NoteCategory | None = None,
         priority: NotePriority | None = None,
+        show_done: bool | None = None,
     ) -> list[Note]:
         # Construct the query bases on whether category and priority were given or not
         query = """
@@ -58,6 +59,9 @@ class NoteRepository:
         if priority is not None:
             query += " AND notes.priority = ?"
             params.append(priority.value)
+
+        if not show_done:
+            query += " AND notes.is_done = 0"
 
         query += " ORDER BY notes.created_at DESC, notes.id DESC"
 
