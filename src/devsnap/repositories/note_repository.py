@@ -141,7 +141,7 @@ class NoteRepository:
 
         return cursor.rowcount > 0
 
-    def get_note_counts(self, project_id: int) -> dict[NoteCategory, int]:
+    def get_category_counts(self, project_id: int) -> dict[NoteCategory, int]:
         cursor = self._connection.execute(
             """
             SELECT notes.category, COUNT(*) AS count
@@ -153,7 +153,7 @@ class NoteRepository:
             (project_id,),
         )
 
-        # Initialize with zero counts, because query above
+        # Initialize with zero counts, because the query above
         # doesn't return categories that have zero notes
         category_counts: dict[NoteCategory, int] = {
             category: 0 for category in NoteCategory
@@ -163,6 +163,37 @@ class NoteRepository:
             category_counts[NoteCategory(row["category"])] = row["count"]
 
         return category_counts
+
+    def get_priority_counts(
+        self, project_id: int, category: NoteCategory | None = None
+    ) -> dict[NotePriority, int]:
+        query = """
+        SELECT notes.priority, COUNT(*) AS count
+        FROM notes
+        JOIN captures ON notes.capture_id = captures.id
+        WHERE captures.project_id = ?
+        """
+
+        params: list[object] = [project_id]
+
+        if category is not None:
+            query += " AND notes.category = ?"
+            params.append(category)
+
+        query += " GROUP BY notes.priority"
+
+        cursor = self._connection.execute(query, params)
+
+        # Initialize with zero counts, because the query above
+        # doesn't return categories that have zero notes
+        priority_counts: dict[NotePriority, int] = {
+            priority: 0 for priority in NotePriority
+        }
+
+        for row in cursor.fetchall():
+            priority_counts[NotePriority(row["priority"])] = row["count"]
+
+        return priority_counts
 
     def _insert_note(self, capture_id: int, note: NoteDraft) -> Note:
 

@@ -119,7 +119,7 @@ class MainWindow(QWidget):
             self._notes_list.setItemWidget(item, row)
 
     @Slot(object)
-    def show_note_counts(self, counts: dict[NoteCategory, int]) -> None:
+    def show_category_counts(self, counts: dict[NoteCategory, int]) -> None:
         self._category_buttons[None].setText(f"All ({sum(counts.values())})")
 
         for category in NoteCategory:
@@ -127,6 +127,16 @@ class MainWindow(QWidget):
             count = counts[category]
 
             self._category_buttons[category].setText(f"{label} ({count})")
+
+    @Slot(object)
+    def show_priority_counts(self, counts: dict[NotePriority, int]) -> None:
+        self._priority_buttons[None].setText(f"All priorities ({sum(counts.values())})")
+
+        for priority in NotePriority:
+            label = priority.value.title()
+            count = counts[priority]
+
+            self._priority_buttons[priority].setText(f"{label} ({count})")
 
     def _create_note_widget(self, note: Note) -> QWidget:
         widget = QWidget()
@@ -324,7 +334,7 @@ class MainWindow(QWidget):
         for priority in priorities:
             label = "All priorities" if priority is None else priority.value.title()
 
-            button = QPushButton(label)
+            button = QPushButton(f"{label} (0)")
             button.setCheckable(True)
             button.setChecked(priority is None)
 

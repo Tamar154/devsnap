@@ -91,8 +91,11 @@ def controller_setup(capture, session):
 
     note_repository = Mock(spec=NoteRepository)
     note_repository.list_notes.return_value = []
-    note_repository.get_note_counts.return_value = {
+    note_repository.get_category_counts.return_value = {
         category: 0 for category in NoteCategory
+    }
+    note_repository.get_priority_counts.return_value = {
+        priority: 0 for priority in NotePriority
     }
 
     controller = ProcessingController(
@@ -499,7 +502,11 @@ def test_connected_extraction_flow(
         extracted_notes,
     )
 
-    note_repository.list_notes.assert_called_once_with(capture.project_id, None)
+    note_repository.list_notes.assert_called_once_with(
+        capture.project_id,
+        category=None,
+        priority=None,
+    )
 
     window.show_notes.assert_called_once_with(persisted_notes)
 
@@ -619,8 +626,13 @@ def test_successful_extraction_refreshes_all_project_notes(
 
     assert note_repository.method_calls == [
         call.create_many(capture.id, extracted_notes),
-        call.list_notes(capture.project_id, None),
-        call.get_note_counts(capture.project_id),
+        call.list_notes(
+            capture.project_id,
+            category=None,
+            priority=None,
+        ),
+        call.get_category_counts(capture.project_id),
+        call.get_priority_counts(capture.project_id, None),
     ]
 
     window.show_notes.assert_called_once_with(all_notes)
@@ -660,7 +672,11 @@ def test_empty_extraction_preserves_existing_displayed_notes(connected_flow, cap
 
     note_repository.create_many.assert_called_once_with(capture.id, [])
 
-    note_repository.list_notes.assert_called_once_with(capture.project_id, None)
+    note_repository.list_notes.assert_called_once_with(
+        capture.project_id,
+        category=None,
+        priority=None,
+    )
 
     window.show_notes.assert_called_once_with(existing_notes)
 

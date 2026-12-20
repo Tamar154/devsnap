@@ -1133,7 +1133,7 @@ def test_category_filter_preserves_project_isolation(projects, captures, notes):
 # Category counts
 
 
-def test_get_note_counts(projects, captures, notes):
+def test_get_category_counts(projects, captures, notes):
     project = projects.create("DevSnap")
     capture = captures.create(project.id, "Multiple thoughts")
 
@@ -1158,7 +1158,7 @@ def test_get_note_counts(projects, captures, notes):
         ],
     )
 
-    counts = notes.get_note_counts(project.id)
+    counts = notes.get_category_counts(project.id)
 
     assert counts == {
         NoteCategory.BUG: 2,
@@ -1173,19 +1173,19 @@ def test_get_note_counts(projects, captures, notes):
     assert all(type(value) is int for value in counts.values())
 
 
-def test_get_note_counts_for_empty_project(projects, notes):
+def test_get_category_counts_for_empty_project(projects, notes):
     project = projects.create("Empty project")
 
-    assert notes.get_note_counts(project.id) == {
+    assert notes.get_category_counts(project.id) == {
         category: 0 for category in NoteCategory
     }
 
 
-def test_get_note_counts_for_unknown_project(notes):
-    assert notes.get_note_counts(123) == {category: 0 for category in NoteCategory}
+def test_get_category_counts_for_unknown_project(notes):
+    assert notes.get_category_counts(123) == {category: 0 for category in NoteCategory}
 
 
-def test_get_note_counts_only_includes_requested_project(projects, captures, notes):
+def test_get_category_counts_only_includes_requested_project(projects, captures, notes):
     first_project = projects.create("First project")
     second_project = projects.create("Second project")
 
@@ -1219,8 +1219,8 @@ def test_get_note_counts_only_includes_requested_project(projects, captures, not
         ],
     )
 
-    first_counts = notes.get_note_counts(first_project.id)
-    second_counts = notes.get_note_counts(second_project.id)
+    first_counts = notes.get_category_counts(first_project.id)
+    second_counts = notes.get_category_counts(second_project.id)
 
     assert first_counts[NoteCategory.BUG] == 1
     assert first_counts[NoteCategory.IDEA] == 0
@@ -1254,7 +1254,7 @@ def test_note_counts_reflect_category_update(projects, captures, notes):
 
     assert notes.update(note.id, draft) is True
 
-    counts = notes.get_note_counts(project.id)
+    counts = notes.get_category_counts(project.id)
 
     assert counts[NoteCategory.BUG] == 0
     assert counts[NoteCategory.TASK] == 1
@@ -1278,7 +1278,7 @@ def test_note_counts_reflect_deletion(projects, captures, notes):
 
     assert notes.delete(note.id) is True
 
-    assert notes.get_note_counts(project.id) == {
+    assert notes.get_category_counts(project.id) == {
         category: 0 for category in NoteCategory
     }
 
@@ -1300,7 +1300,247 @@ def test_note_counts_include_completed_notes(projects, captures, notes):
 
     assert notes.set_done(note.id, True) is True
 
-    counts = notes.get_note_counts(project.id)
+    counts = notes.get_category_counts(project.id)
 
     assert counts[NoteCategory.TASK] == 1
     assert sum(counts.values()) == 1
+
+
+# Priority filtering
+
+
+@pytest.fixture
+def priority_dataset(projects, captures, notes):
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "Multiple thoughts")
+
+    created = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="High priority bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            ),
+            NoteDraft(
+                content="Low priority bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.LOW,
+            ),
+            NoteDraft(
+                content="High priority task",
+                category=NoteCategory.TASK,
+                priority=NotePriority.HIGH,
+            ),
+            NoteDraft(
+                content="Medium priority idea",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.MEDIUM,
+            ),
+        ],
+    )
+
+    return project, created
+
+
+def test_list_notes_filters_by_priority(notes, priority_dataset):
+    project, created = priority_dataset
+
+    assert set(notes.list_notes(project.id, priority=NotePriority.HIGH)) == {
+        created[0],
+        created[2],
+    }
+
+    assert notes.list_notes(project.id, priority=NotePriority.LOW) == [created[1]]
+
+    assert notes.list_notes(project.id, priority=NotePriority.MEDIUM) == [created[3]]
+
+
+def test_list_notes_combines_category_and_priority(notes, priority_dataset):
+    project, created = priority_dataset
+
+    assert notes.list_notes(
+        project.id,
+        category=NoteCategory.BUG,
+        priority=NotePriority.HIGH,
+    ) == [created[0]]
+
+
+def test_combined_filters_return_empty_when_no_match(notes, priority_dataset):
+    project, _ = priority_dataset
+
+    assert (
+        notes.list_notes(
+            project.id,
+            category=NoteCategory.BUG,
+            priority=NotePriority.MEDIUM,
+        )
+        == []
+    )
+
+
+def test_priority_filter_preserves_project_isolation(
+    projects, captures, notes, priority_dataset
+):
+    project, created = priority_dataset
+
+    other_project = projects.create("Another project")
+    other_capture = captures.create(other_project.id, "Another thought")
+
+    notes.create_many(
+        other_capture.id,
+        [
+            NoteDraft(
+                content="Another high priority bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )
+
+    assert set(notes.list_notes(project.id, priority=NotePriority.HIGH)) == {
+        created[0],
+        created[2],
+    }
+
+
+# Priority counts
+
+
+def test_get_priority_counts_for_all_categories(notes, priority_dataset):
+    project, _ = priority_dataset
+
+    counts = notes.get_priority_counts(project.id)
+
+    assert counts == {
+        NotePriority.HIGH: 2,
+        NotePriority.MEDIUM: 1,
+        NotePriority.LOW: 1,
+    }
+
+    assert all(isinstance(key, NotePriority) for key in counts)
+    assert all(type(value) is int for value in counts.values())
+
+
+def test_get_priority_counts_for_selected_category(notes, priority_dataset):
+    project, _ = priority_dataset
+
+    assert notes.get_priority_counts(project.id, NoteCategory.BUG) == {
+        NotePriority.HIGH: 1,
+        NotePriority.MEDIUM: 0,
+        NotePriority.LOW: 1,
+    }
+
+
+def test_get_priority_counts_for_unmatched_category(notes, priority_dataset):
+    project, _ = priority_dataset
+
+    assert notes.get_priority_counts(project.id, NoteCategory.QUESTION) == {
+        priority: 0 for priority in NotePriority
+    }
+
+
+def test_get_priority_counts_for_empty_project(projects, notes):
+    project = projects.create("Empty project")
+
+    assert notes.get_priority_counts(project.id) == {
+        priority: 0 for priority in NotePriority
+    }
+
+
+def test_get_priority_counts_for_unknown_project(notes):
+    assert notes.get_priority_counts(123) == {priority: 0 for priority in NotePriority}
+
+
+def test_priority_counts_are_project_specific(
+    projects, captures, notes, priority_dataset
+):
+    project, _ = priority_dataset
+
+    other_project = projects.create("Another project")
+    other_capture = captures.create(other_project.id, "Another thought")
+
+    notes.create_many(
+        other_capture.id,
+        [
+            NoteDraft(
+                content="Another high priority bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )
+
+    assert notes.get_priority_counts(project.id) == {
+        NotePriority.HIGH: 2,
+        NotePriority.MEDIUM: 1,
+        NotePriority.LOW: 1,
+    }
+
+    assert notes.get_priority_counts(other_project.id) == {
+        NotePriority.HIGH: 1,
+        NotePriority.MEDIUM: 0,
+        NotePriority.LOW: 0,
+    }
+
+
+def test_priority_counts_reflect_priority_update(notes, priority_dataset):
+    project, created = priority_dataset
+    note = created[0]
+
+    draft = NoteDraft(
+        content=note.content,
+        category=note.category,
+        priority=NotePriority.LOW,
+    )
+
+    assert notes.update(note.id, draft) is True
+
+    assert notes.get_priority_counts(project.id, NoteCategory.BUG) == {
+        NotePriority.HIGH: 0,
+        NotePriority.MEDIUM: 0,
+        NotePriority.LOW: 2,
+    }
+
+
+def test_priority_counts_reflect_category_update(notes, priority_dataset):
+    project, created = priority_dataset
+    note = created[0]
+
+    draft = NoteDraft(
+        content=note.content,
+        category=NoteCategory.TASK,
+        priority=note.priority,
+    )
+
+    assert notes.update(note.id, draft) is True
+
+    assert notes.get_priority_counts(project.id, NoteCategory.BUG) == {
+        NotePriority.HIGH: 0,
+        NotePriority.MEDIUM: 0,
+        NotePriority.LOW: 1,
+    }
+
+
+def test_priority_counts_reflect_deletion(notes, priority_dataset):
+    project, created = priority_dataset
+
+    assert notes.delete(created[0].id) is True
+
+    assert notes.get_priority_counts(project.id) == {
+        NotePriority.HIGH: 1,
+        NotePriority.MEDIUM: 1,
+        NotePriority.LOW: 1,
+    }
+
+
+def test_priority_counts_include_completed_notes(notes, priority_dataset):
+    project, created = priority_dataset
+
+    assert notes.set_done(created[0].id, True) is True
+
+    assert notes.get_priority_counts(project.id) == {
+        NotePriority.HIGH: 2,
+        NotePriority.MEDIUM: 1,
+        NotePriority.LOW: 1,
+    }
