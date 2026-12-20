@@ -193,7 +193,7 @@ class NoteRepository:
 
         if category is not None:
             query += " AND notes.category = ?"
-            params.append(category)
+            params.append(category.value)
 
         if not show_done:
             query += " AND notes.is_done = 0"
