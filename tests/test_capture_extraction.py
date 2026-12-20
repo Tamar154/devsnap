@@ -91,6 +91,9 @@ def controller_setup(capture, session):
 
     note_repository = Mock(spec=NoteRepository)
     note_repository.list_notes.return_value = []
+    note_repository.get_note_counts.return_value = {
+        category: 0 for category in NoteCategory
+    }
 
     controller = ProcessingController(
         audio_recorder=recorder,
@@ -617,6 +620,7 @@ def test_successful_extraction_refreshes_all_project_notes(
     assert note_repository.method_calls == [
         call.create_many(capture.id, extracted_notes),
         call.list_notes(capture.project_id, None),
+        call.get_note_counts(capture.project_id),
     ]
 
     window.show_notes.assert_called_once_with(all_notes)

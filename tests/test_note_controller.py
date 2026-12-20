@@ -15,7 +15,11 @@ from devsnap.wiring import connect_project_note_flow
 
 @pytest.fixture
 def repository():
-    return Mock(spec=NoteRepository)
+    repository = Mock(spec=NoteRepository)
+
+    repository.get_note_counts.return_value = {category: 0 for category in NoteCategory}
+
+    return repository
 
 
 @pytest.fixture
@@ -508,3 +512,210 @@ def test_controller_recovers_after_storage_failure(
 
     changed.assert_called_once_with([updated_note, notes[1]])
     errors.assert_called_once_with("Update failed.")
+
+
+# Category filtering
+
+
+def test_set_category_reloads_filtered_notes(controller, repository, session, notes):
+    session.active_project = Project(id=1, name="DevSnap")
+    repository.list_notes.return_value = [notes[0]]
+
+    changed = Mock()
+    controller.notes_changed.connect(changed)
+
+    controller.set_category(NoteCategory.BUG)
+
+    repository.list_notes.assert_called_once_with(1, NoteCategory.BUG)
+
+    changed.assert_called_once_with([notes[0]])
+
+
+def test_clearing_category_filter_reloads_all_notes(
+    controller, repository, session, notes
+):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    repository.list_notes.side_effect = [
+        [notes[0]],
+        notes,
+    ]
+
+    emitted = []
+    controller.notes_changed.connect(emitted.append)
+
+    controller.set_category(NoteCategory.BUG)
+    controller.set_category(None)
+
+    assert repository.list_notes.call_args_list == [
+        call(1, NoteCategory.BUG),
+        call(1, None),
+    ]
+
+    assert emitted == [[notes[0]], notes]
+
+
+def test_category_filter_is_preserved_after_project_switch(
+    controller, repository, session
+):
+    session.active_project = Project(id=1, name="First")
+    repository.list_notes.return_value = []
+
+    controller.set_category(NoteCategory.BUG)
+
+    session.active_project = Project(id=2, name="Second")
+    controller.load_notes()
+
+    assert repository.list_notes.call_args_list == [
+        call(1, NoteCategory.BUG),
+        call(2, NoteCategory.BUG),
+    ]
+
+
+def test_category_filter_is_preserved_after_deletion(controller, repository, session):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    repository.list_notes.return_value = []
+    repository.delete.return_value = True
+
+    controller.set_category(NoteCategory.BUG)
+    controller.delete_note(1)
+
+    assert repository.list_notes.call_args_list == [
+        call(1, NoteCategory.BUG),
+        call(1, NoteCategory.BUG),
+    ]
+
+
+# Category counts
+
+
+def test_load_notes_emits_category_counts(controller, repository, session, notes):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    counts = {category: 0 for category in NoteCategory}
+    counts[NoteCategory.BUG] = 1
+    counts[NoteCategory.IDEA] = 1
+
+    repository.list_notes.return_value = notes
+    repository.get_note_counts.return_value = counts
+
+    changed = Mock()
+    controller.note_counts_changed.connect(changed)
+
+    controller.load_notes()
+
+    repository.get_note_counts.assert_called_once_with(1)
+    changed.assert_called_once_with(counts)
+
+
+def test_no_active_project_emits_zero_counts(controller, repository):
+    changed = Mock()
+    controller.note_counts_changed.connect(changed)
+
+    controller.load_notes()
+
+    repository.get_note_counts.assert_not_called()
+
+    changed.assert_called_once_with({category: 0 for category in NoteCategory})
+
+
+def test_category_filter_does_not_affect_counts(controller, repository, session, notes):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    counts = {category: 0 for category in NoteCategory}
+    counts[NoteCategory.BUG] = 1
+    counts[NoteCategory.IDEA] = 1
+
+    repository.list_notes.side_effect = [
+        notes,
+        [notes[0]],
+    ]
+
+    repository.get_note_counts.return_value = counts
+
+    emitted = []
+    controller.note_counts_changed.connect(emitted.append)
+
+    controller.load_notes()
+    controller.set_category(NoteCategory.BUG)
+
+    assert repository.get_note_counts.call_args_list == [
+        call(1),
+        call(1),
+    ]
+
+    assert emitted == [counts, counts]
+
+
+def test_counts_refresh_after_switching_projects(controller, repository, session):
+    first_counts = {category: 0 for category in NoteCategory}
+    first_counts[NoteCategory.BUG] = 2
+
+    second_counts = {category: 0 for category in NoteCategory}
+    second_counts[NoteCategory.IDEA] = 3
+
+    repository.list_notes.return_value = []
+    repository.get_note_counts.side_effect = [
+        first_counts,
+        second_counts,
+    ]
+
+    emitted = []
+    controller.note_counts_changed.connect(emitted.append)
+
+    session.active_project = Project(id=1, name="First")
+    controller.load_notes()
+
+    session.active_project = Project(id=2, name="Second")
+    controller.load_notes()
+
+    assert repository.get_note_counts.call_args_list == [
+        call(1),
+        call(2),
+    ]
+
+    assert emitted == [first_counts, second_counts]
+
+
+def test_counts_refresh_after_deleting_note(controller, repository, session):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    before = {category: 0 for category in NoteCategory}
+    before[NoteCategory.BUG] = 1
+
+    after = {category: 0 for category in NoteCategory}
+
+    repository.list_notes.return_value = []
+    repository.get_note_counts.side_effect = [before, after]
+    repository.delete.return_value = True
+
+    emitted = []
+    controller.note_counts_changed.connect(emitted.append)
+
+    controller.load_notes()
+    controller.delete_note(1)
+
+    assert emitted == [before, after]
+
+
+def test_counts_refresh_after_updating_note(controller, repository, session, draft):
+    session.active_project = Project(id=1, name="DevSnap")
+
+    before = {category: 0 for category in NoteCategory}
+    before[NoteCategory.BUG] = 1
+
+    after = {category: 0 for category in NoteCategory}
+    after[draft.category] = 1
+
+    repository.list_notes.return_value = []
+    repository.get_note_counts.side_effect = [before, after]
+    repository.update.return_value = True
+
+    emitted = []
+    controller.note_counts_changed.connect(emitted.append)
+
+    controller.load_notes()
+    controller.update_note(1, draft)
+
+    assert emitted == [before, after]

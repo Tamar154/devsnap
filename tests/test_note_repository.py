@@ -1041,3 +1041,266 @@ def test_note_survives_database_reopening(tmp_path: Path) -> None:
         assert notes.list_notes(project.id) == created
     finally:
         second_database.close()
+
+
+# Category filtering
+
+
+def test_list_notes_filters_by_category(projects, captures, notes):
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "Multiple thoughts")
+
+    bug, idea, task = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Fix login",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            ),
+            NoteDraft(
+                content="Add dark mode",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            ),
+            NoteDraft(
+                content="Write tests",
+                category=NoteCategory.TASK,
+                priority=NotePriority.MEDIUM,
+            ),
+        ],
+    )
+
+    assert notes.list_notes(project.id, NoteCategory.BUG) == [bug]
+    assert notes.list_notes(project.id, NoteCategory.IDEA) == [idea]
+    assert notes.list_notes(project.id, NoteCategory.TASK) == [task]
+
+    assert set(notes.list_notes(project.id)) == {bug, idea, task}
+
+
+def test_list_notes_returns_empty_for_unmatched_category(projects, captures, notes):
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A thought")
+
+    notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Fix login",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )
+
+    assert notes.list_notes(project.id, NoteCategory.IDEA) == []
+
+
+def test_category_filter_preserves_project_isolation(projects, captures, notes):
+    first_project = projects.create("First project")
+    second_project = projects.create("Second project")
+
+    first_capture = captures.create(first_project.id, "First thought")
+    second_capture = captures.create(second_project.id, "Second thought")
+
+    first_note = notes.create_many(
+        first_capture.id,
+        [
+            NoteDraft(
+                content="First bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )[0]
+
+    second_note = notes.create_many(
+        second_capture.id,
+        [
+            NoteDraft(
+                content="Second bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.LOW,
+            )
+        ],
+    )[0]
+
+    assert notes.list_notes(first_project.id, NoteCategory.BUG) == [first_note]
+
+    assert notes.list_notes(second_project.id, NoteCategory.BUG) == [second_note]
+
+
+# Category counts
+
+
+def test_get_note_counts(projects, captures, notes):
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "Multiple thoughts")
+
+    notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="First bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            ),
+            NoteDraft(
+                content="Second bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.MEDIUM,
+            ),
+            NoteDraft(
+                content="An idea",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            ),
+        ],
+    )
+
+    counts = notes.get_note_counts(project.id)
+
+    assert counts == {
+        NoteCategory.BUG: 2,
+        NoteCategory.EDGE_CASE: 0,
+        NoteCategory.IDEA: 1,
+        NoteCategory.TASK: 0,
+        NoteCategory.QUESTION: 0,
+    }
+
+    assert sum(counts.values()) == 3
+    assert all(isinstance(key, NoteCategory) for key in counts)
+    assert all(type(value) is int for value in counts.values())
+
+
+def test_get_note_counts_for_empty_project(projects, notes):
+    project = projects.create("Empty project")
+
+    assert notes.get_note_counts(project.id) == {
+        category: 0 for category in NoteCategory
+    }
+
+
+def test_get_note_counts_for_unknown_project(notes):
+    assert notes.get_note_counts(123) == {category: 0 for category in NoteCategory}
+
+
+def test_get_note_counts_only_includes_requested_project(projects, captures, notes):
+    first_project = projects.create("First project")
+    second_project = projects.create("Second project")
+
+    first_capture = captures.create(first_project.id, "First thought")
+    second_capture = captures.create(second_project.id, "Second thought")
+
+    notes.create_many(
+        first_capture.id,
+        [
+            NoteDraft(
+                content="First bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )
+
+    notes.create_many(
+        second_capture.id,
+        [
+            NoteDraft(
+                content="Second bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.LOW,
+            ),
+            NoteDraft(
+                content="An idea",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            ),
+        ],
+    )
+
+    first_counts = notes.get_note_counts(first_project.id)
+    second_counts = notes.get_note_counts(second_project.id)
+
+    assert first_counts[NoteCategory.BUG] == 1
+    assert first_counts[NoteCategory.IDEA] == 0
+    assert sum(first_counts.values()) == 1
+
+    assert second_counts[NoteCategory.BUG] == 1
+    assert second_counts[NoteCategory.IDEA] == 1
+    assert sum(second_counts.values()) == 2
+
+
+def test_note_counts_reflect_category_update(projects, captures, notes):
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A thought")
+
+    note = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Fix login",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )[0]
+
+    draft = NoteDraft(
+        content=note.content,
+        category=NoteCategory.TASK,
+        priority=note.priority,
+    )
+
+    assert notes.update(note.id, draft) is True
+
+    counts = notes.get_note_counts(project.id)
+
+    assert counts[NoteCategory.BUG] == 0
+    assert counts[NoteCategory.TASK] == 1
+    assert sum(counts.values()) == 1
+
+
+def test_note_counts_reflect_deletion(projects, captures, notes):
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A thought")
+
+    note = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Fix login",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )[0]
+
+    assert notes.delete(note.id) is True
+
+    assert notes.get_note_counts(project.id) == {
+        category: 0 for category in NoteCategory
+    }
+
+
+def test_note_counts_include_completed_notes(projects, captures, notes):
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "A thought")
+
+    note = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Write tests",
+                category=NoteCategory.TASK,
+                priority=NotePriority.HIGH,
+            )
+        ],
+    )[0]
+
+    assert notes.set_done(note.id, True) is True
+
+    counts = notes.get_note_counts(project.id)
+
+    assert counts[NoteCategory.TASK] == 1
+    assert sum(counts.values()) == 1
