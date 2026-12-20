@@ -34,7 +34,7 @@ class NoteRepository:
         project_id: int,
         category: NoteCategory | None = None,
         priority: NotePriority | None = None,
-        show_done: bool | None = None,
+        show_done: bool = False,
     ) -> list[Note]:
         # Construct the query bases on whether category and priority were given or not
         query = """
@@ -145,15 +145,23 @@ class NoteRepository:
 
         return cursor.rowcount > 0
 
-    def get_category_counts(self, project_id: int) -> dict[NoteCategory, int]:
+    def get_category_counts(
+        self, project_id: int, show_done: bool = False
+    ) -> dict[NoteCategory, int]:
+        query = """
+        SELECT notes.category, COUNT(*) AS count
+        FROM notes
+        JOIN captures ON notes.capture_id = captures.id
+        WHERE captures.project_id = ?
+        """
+
+        if not show_done:
+            query += " AND notes.is_done = 0"
+
+        query += " GROUP BY notes.category"
+
         cursor = self._connection.execute(
-            """
-            SELECT notes.category, COUNT(*) AS count
-            FROM notes
-            JOIN captures ON notes.capture_id = captures.id
-            WHERE captures.project_id = ?
-            GROUP BY notes.category
-            """,
+            query,
             (project_id,),
         )
 
@@ -169,7 +177,10 @@ class NoteRepository:
         return category_counts
 
     def get_priority_counts(
-        self, project_id: int, category: NoteCategory | None = None
+        self,
+        project_id: int,
+        category: NoteCategory | None = None,
+        show_done: bool = False,
     ) -> dict[NotePriority, int]:
         query = """
         SELECT notes.priority, COUNT(*) AS count
@@ -183,6 +194,9 @@ class NoteRepository:
         if category is not None:
             query += " AND notes.category = ?"
             params.append(category)
+
+        if not show_done:
+            query += " AND notes.is_done = 0"
 
         query += " GROUP BY notes.priority"
 

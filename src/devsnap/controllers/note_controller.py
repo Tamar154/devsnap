@@ -41,9 +41,11 @@ class NoteController(QObject):
                 priority=self._priority,
                 show_done=self._show_done,
             )
-            category_counts = self._repository.get_category_counts(project_id)
+            category_counts = self._repository.get_category_counts(
+                project_id, show_done=self._show_done
+            )
             priority_counts = self._repository.get_priority_counts(
-                project_id, self._category
+                project_id, category=self._category, show_done=self._show_done
             )
 
         self.notes_changed.emit(notes)
