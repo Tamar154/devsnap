@@ -29,24 +29,44 @@ class NoteRepository:
 
         return created_notes
 
-    def list_by_project(self, project_id: int) -> list[Note]:
-        cursor = self._connection.execute(
-            """
-            SELECT
-                notes.id,
-                notes.capture_id,
-                notes.content,
-                notes.category,
-                notes.priority,
-                notes.is_done,
-                notes.created_at
-            FROM notes
-            JOIN captures ON notes.capture_id = captures.id
-            WHERE captures.project_id = ?
-            ORDER BY notes.created_at DESC, notes.id DESC
-            """,
-            (project_id,),
-        )
+    def list_notes(
+        self,
+        project_id: int,
+        category: NoteCategory | None = None,
+        priority: NotePriority | None = None,
+        show_done: bool = False,
+    ) -> list[Note]:
+        # Construct the query bases on whether category and priority were given or not
+        query = """
+        SELECT
+            notes.id,
+            notes.capture_id,
+            notes.content,
+            notes.category,
+            notes.priority,
+            notes.is_done,
+            notes.created_at
+        FROM notes
+        JOIN captures ON notes.capture_id = captures.id
+        WHERE captures.project_id = ?
+        """
+        params: list[object] = [project_id]
+
+        if category is not None:
+            query += " AND notes.category = ?"
+            params.append(category.value)
+
+        if priority is not None:
+            query += " AND notes.priority = ?"
+            params.append(priority.value)
+
+        if not show_done:
+            query += " AND notes.is_done = 0"
+
+        query += " ORDER BY notes.created_at DESC, notes.id DESC"
+
+        # Query the DB
+        cursor = self._connection.execute(query, params)
 
         rows = cursor.fetchall()
 
@@ -124,6 +144,74 @@ class NoteRepository:
             raise NoteStorageError("Could not delete note.") from error
 
         return cursor.rowcount > 0
+
+    def get_category_counts(
+        self, project_id: int, show_done: bool = False
+    ) -> dict[NoteCategory, int]:
+        query = """
+        SELECT notes.category, COUNT(*) AS count
+        FROM notes
+        JOIN captures ON notes.capture_id = captures.id
+        WHERE captures.project_id = ?
+        """
+
+        if not show_done:
+            query += " AND notes.is_done = 0"
+
+        query += " GROUP BY notes.category"
+
+        cursor = self._connection.execute(
+            query,
+            (project_id,),
+        )
+
+        # Initialize with zero counts, because the query above
+        # doesn't return categories that have zero notes
+        category_counts: dict[NoteCategory, int] = {
+            category: 0 for category in NoteCategory
+        }
+
+        for row in cursor.fetchall():
+            category_counts[NoteCategory(row["category"])] = row["count"]
+
+        return category_counts
+
+    def get_priority_counts(
+        self,
+        project_id: int,
+        category: NoteCategory | None = None,
+        show_done: bool = False,
+    ) -> dict[NotePriority, int]:
+        query = """
+        SELECT notes.priority, COUNT(*) AS count
+        FROM notes
+        JOIN captures ON notes.capture_id = captures.id
+        WHERE captures.project_id = ?
+        """
+
+        params: list[object] = [project_id]
+
+        if category is not None:
+            query += " AND notes.category = ?"
+            params.append(category.value)
+
+        if not show_done:
+            query += " AND notes.is_done = 0"
+
+        query += " GROUP BY notes.priority"
+
+        cursor = self._connection.execute(query, params)
+
+        # Initialize with zero counts, because the query above
+        # doesn't return categories that have zero notes
+        priority_counts: dict[NotePriority, int] = {
+            priority: 0 for priority in NotePriority
+        }
+
+        for row in cursor.fetchall():
+            priority_counts[NotePriority(row["priority"])] = row["count"]
+
+        return priority_counts
 
     def _insert_note(self, capture_id: int, note: NoteDraft) -> Note:
 

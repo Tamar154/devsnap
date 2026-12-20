@@ -90,7 +90,13 @@ def controller_setup(capture, session):
     capture_repository.create.return_value = capture
 
     note_repository = Mock(spec=NoteRepository)
-    note_repository.list_by_project.return_value = []
+    note_repository.list_notes.return_value = []
+    note_repository.get_category_counts.return_value = {
+        category: 0 for category in NoteCategory
+    }
+    note_repository.get_priority_counts.return_value = {
+        priority: 0 for priority in NotePriority
+    }
 
     controller = ProcessingController(
         audio_recorder=recorder,
@@ -481,7 +487,7 @@ def test_connected_extraction_flow(
     extractor.extract.return_value = extracted_notes
     note_repository.create_many.return_value = persisted_notes
 
-    note_repository.list_by_project.return_value = persisted_notes
+    note_repository.list_notes.return_value = persisted_notes
 
     states = []
     controller.state_changed.connect(states.append)
@@ -496,7 +502,12 @@ def test_connected_extraction_flow(
         extracted_notes,
     )
 
-    note_repository.list_by_project.assert_called_once_with(capture.project_id)
+    note_repository.list_notes.assert_called_once_with(
+        capture.project_id,
+        category=None,
+        priority=None,
+        show_done=False,
+    )
 
     window.show_notes.assert_called_once_with(persisted_notes)
 
@@ -531,7 +542,7 @@ def test_connected_extraction_failure(connected_flow, capture):
     extractor.extract.assert_called_once_with(capture.transcript)
 
     note_repository.create_many.assert_not_called()
-    note_repository.list_by_project.assert_not_called()
+    note_repository.list_notes.assert_not_called()
 
     window.show_notes.assert_not_called()
     error.assert_called_once()
@@ -565,7 +576,7 @@ def test_connected_note_storage_failure(connected_flow, capture, extracted_notes
         extracted_notes,
     )
 
-    note_repository.list_by_project.assert_not_called()
+    note_repository.list_notes.assert_not_called()
 
     window.show_notes.assert_not_called()
     error.assert_called_once()
@@ -609,14 +620,21 @@ def test_successful_extraction_refreshes_all_project_notes(
     extractor.extract.return_value = extracted_notes
 
     note_repository.create_many.return_value = persisted_notes
-    note_repository.list_by_project.return_value = all_notes
+    note_repository.list_notes.return_value = all_notes
 
     start_transcription(controller)
     controller.on_transcription_completed(capture.transcript)
 
     assert note_repository.method_calls == [
         call.create_many(capture.id, extracted_notes),
-        call.list_by_project(capture.project_id),
+        call.list_notes(
+            capture.project_id,
+            category=None,
+            priority=None,
+            show_done=False,
+        ),
+        call.get_category_counts(capture.project_id, show_done=False),
+        call.get_priority_counts(capture.project_id, category=None, show_done=False),
     ]
 
     window.show_notes.assert_called_once_with(all_notes)
@@ -649,14 +667,19 @@ def test_empty_extraction_preserves_existing_displayed_notes(connected_flow, cap
     extractor.extract.return_value = []
 
     note_repository.create_many.return_value = []
-    note_repository.list_by_project.return_value = existing_notes
+    note_repository.list_notes.return_value = existing_notes
 
     start_transcription(controller)
     controller.on_transcription_completed(capture.transcript)
 
     note_repository.create_many.assert_called_once_with(capture.id, [])
 
-    note_repository.list_by_project.assert_called_once_with(capture.project_id)
+    note_repository.list_notes.assert_called_once_with(
+        capture.project_id,
+        category=None,
+        priority=None,
+        show_done=False,
+    )
 
     window.show_notes.assert_called_once_with(existing_notes)
 

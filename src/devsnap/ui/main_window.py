@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QComboBox,
     QFormLayout,
+    QButtonGroup,
 )
 
 from devsnap.entities import (
@@ -39,6 +40,9 @@ class MainWindow(QWidget):
     note_update_requested = Signal(int, object)
     note_completion_requested = Signal(int, bool)
     note_deletion_requested = Signal(int)
+    category_changed = Signal(object)
+    priority_changed = Signal(object)
+    show_done_changed = Signal(bool)
 
     def __init__(self) -> None:
         super().__init__()
@@ -50,26 +54,14 @@ class MainWindow(QWidget):
 
         self._active_project_label = QLabel("No project selected")
         self._status_label = QLabel(STATUS_TEXT[AppState.READY])
-        self._transcript_box = QPlainTextEdit(
-            readOnly=True,
-            placeholderText="Transcript will appear here",
-        )
-        self._transcript_box.setFixedHeight(60)
 
-        self._notes_list = QListWidget()
-        self._notes_list.setWordWrap(True)
-        self._notes_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self._transcript_box = self._create_transcript_box()
+        self._notes_list = self._create_notes_list()
+        self._category_bar = self._create_category_bar()
+        self._priority_bar = self._create_priority_bar()
+        self._show_done_checkbox = self._create_show_done_checkbox()
 
-        content_layout = QVBoxLayout()
-        content_layout.addWidget(self._active_project_label)
-        content_layout.addWidget(self._status_label)
-        content_layout.addWidget(self._transcript_box)
-        content_layout.addWidget(QLabel("Saved Notes"))
-        content_layout.addWidget(self._notes_list, 1)
-
-        root_layout = QHBoxLayout(self)
-        root_layout.addWidget(self.project_sidebar, 1)
-        root_layout.addLayout(content_layout, 3)
+        self._build_layout()
 
         self.setWindowTitle("DevSnap")
         self.resize(800, 500)
@@ -82,6 +74,9 @@ class MainWindow(QWidget):
         is_ready = state == AppState.READY
         self.project_sidebar.setEnabled(is_ready)
         self._notes_list.setEnabled(is_ready)
+        self._category_bar.setEnabled(is_ready)
+        self._priority_bar.setEnabled(is_ready)
+        self._show_done_checkbox.setEnabled(is_ready)
 
     @Slot(str)
     def show_transcript(self, transcript: str) -> None:
@@ -126,6 +121,26 @@ class MainWindow(QWidget):
             self._notes_list.addItem(item)
             self._notes_list.setItemWidget(item, row)
 
+    @Slot(object)
+    def show_category_counts(self, counts: dict[NoteCategory, int]) -> None:
+        self._category_buttons[None].setText(f"All ({sum(counts.values())})")
+
+        for category in NoteCategory:
+            label = category.value.replace("_", " ").title()
+            count = counts[category]
+
+            self._category_buttons[category].setText(f"{label} ({count})")
+
+    @Slot(object)
+    def show_priority_counts(self, counts: dict[NotePriority, int]) -> None:
+        self._priority_buttons[None].setText(f"All priorities ({sum(counts.values())})")
+
+        for priority in NotePriority:
+            label = priority.value.title()
+            count = counts[priority]
+
+            self._priority_buttons[priority].setText(f"{label} ({count})")
+
     def _create_note_widget(self, note: Note) -> QWidget:
         widget = QWidget()
 
@@ -169,6 +184,14 @@ class MainWindow(QWidget):
         layout.addWidget(delete_button)
 
         return widget
+
+    def _create_show_done_checkbox(self) -> QCheckBox:
+        checkbox = QCheckBox("Show done")
+        checkbox.setChecked(False)
+
+        checkbox.toggled.connect(self.show_done_changed.emit)
+
+        return checkbox
 
     def _edit_note(self, note: Note) -> None:
         dialog = QDialog(self)
@@ -253,3 +276,107 @@ class MainWindow(QWidget):
             return
 
         super().closeEvent(event)
+
+    def _create_transcript_box(self) -> QPlainTextEdit:
+        transcript_box = QPlainTextEdit(
+            readOnly=True,
+            placeholderText="Transcript will appear here",
+        )
+        transcript_box.setFixedHeight(60)
+
+        return transcript_box
+
+    def _create_notes_list(self) -> QListWidget:
+        notes_list = QListWidget()
+        notes_list.setWordWrap(True)
+        notes_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+
+        return notes_list
+
+    def _create_category_bar(self) -> QWidget:
+        bar = QWidget()
+
+        self._category_group = QButtonGroup(bar)
+        self._category_group.setExclusive(True)
+
+        self._category_buttons: dict[NoteCategory | None, QPushButton] = {}
+
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        for category in [None, *NoteCategory]:
+            label = (
+                "All" if category is None else category.value.replace("_", " ").title()
+            )
+
+            button = QPushButton(f"{label} (0)")
+            button.setCheckable(True)
+            button.setChecked(category is None)
+
+            self._category_group.addButton(button)
+            self._category_buttons[category] = button
+
+            button.clicked.connect(
+                lambda _, category=category: self.category_changed.emit(category)
+            )
+
+            layout.addWidget(button)
+
+        return bar
+
+    def _create_priority_bar(self) -> QWidget:
+        bar = QWidget()
+
+        self._priority_group = QButtonGroup(bar)
+        self._priority_group.setExclusive(True)
+
+        self._priority_buttons: dict[NotePriority | None, QPushButton] = {}
+
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        priorities = [
+            None,
+            NotePriority.HIGH,
+            NotePriority.MEDIUM,
+            NotePriority.LOW,
+        ]
+
+        for priority in priorities:
+            label = "All priorities" if priority is None else priority.value.title()
+
+            button = QPushButton(f"{label} (0)")
+            button.setCheckable(True)
+            button.setChecked(priority is None)
+
+            self._priority_group.addButton(button)
+            self._priority_buttons[priority] = button
+
+            button.clicked.connect(
+                lambda checked, priority=priority: self.priority_changed.emit(priority)
+            )
+
+            layout.addWidget(button)
+
+        layout.addStretch()
+
+        return bar
+
+    def _build_layout(self) -> None:
+        content_layout = QVBoxLayout()
+        content_layout.addWidget(self._active_project_label)
+        content_layout.addWidget(self._status_label)
+        content_layout.addWidget(self._transcript_box)
+        content_layout.addWidget(QLabel("Saved Notes"))
+        content_layout.addWidget(self._category_bar)
+
+        priority_row = QHBoxLayout()
+        priority_row.addWidget(self._priority_bar, 1)
+        priority_row.addWidget(self._show_done_checkbox)
+
+        content_layout.addLayout(priority_row)
+        content_layout.addWidget(self._notes_list, 1)
+
+        root_layout = QHBoxLayout(self)
+        root_layout.addWidget(self.project_sidebar, 1)
+        root_layout.addLayout(content_layout, 3)

@@ -150,5 +150,7 @@ DevSnap is currently under active development.
 - [x] Display extracted notes in the UI
 - [x] Note management
 - [x] Note completion tracking
-- [ ] Filtering by category and priority
+- [x] Filtering by category and priority
+- [x] Category and priority counts
+- [x] Showing and hiding completed notes
 - [ ] UI improvements
