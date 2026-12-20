@@ -30,9 +30,12 @@ class NoteRepository:
         return created_notes
 
     def list_notes(
-        self, project_id: int, category: NoteCategory | None = None
+        self,
+        project_id: int,
+        category: NoteCategory | None = None,
+        priority: NotePriority | None = None,
     ) -> list[Note]:
-        # Construct the query bases on whether category was given or not
+        # Construct the query bases on whether category and priority were given or not
         query = """
         SELECT
             notes.id,
@@ -51,6 +54,10 @@ class NoteRepository:
         if category is not None:
             query += " AND notes.category = ?"
             params.append(category.value)
+
+        if priority is not None:
+            query += " AND notes.priority = ?"
+            params.append(priority.value)
 
         query += " ORDER BY notes.created_at DESC, notes.id DESC"
 

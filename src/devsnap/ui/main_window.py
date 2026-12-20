@@ -41,6 +41,7 @@ class MainWindow(QWidget):
     note_completion_requested = Signal(int, bool)
     note_deletion_requested = Signal(int)
     category_changed = Signal(object)
+    priority_changed = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -56,6 +57,7 @@ class MainWindow(QWidget):
         self._transcript_box = self._create_transcript_box()
         self._notes_list = self._create_notes_list()
         self._category_bar = self._create_category_bar()
+        self._priority_bar = self._create_priority_bar()
 
         self._build_layout()
 
@@ -71,6 +73,7 @@ class MainWindow(QWidget):
         self.project_sidebar.setEnabled(is_ready)
         self._notes_list.setEnabled(is_ready)
         self._category_bar.setEnabled(is_ready)
+        self._priority_bar.setEnabled(is_ready)
 
     @Slot(str)
     def show_transcript(self, transcript: str) -> None:
@@ -300,6 +303,44 @@ class MainWindow(QWidget):
 
         return bar
 
+    def _create_priority_bar(self) -> QWidget:
+        bar = QWidget()
+
+        self._priority_group = QButtonGroup(bar)
+        self._priority_group.setExclusive(True)
+
+        self._priority_buttons: dict[NotePriority | None, QPushButton] = {}
+
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        priorities = [
+            None,
+            NotePriority.HIGH,
+            NotePriority.MEDIUM,
+            NotePriority.LOW,
+        ]
+
+        for priority in priorities:
+            label = "All priorities" if priority is None else priority.value.title()
+
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.setChecked(priority is None)
+
+            self._priority_group.addButton(button)
+            self._priority_buttons[priority] = button
+
+            button.clicked.connect(
+                lambda checked, priority=priority: self.priority_changed.emit(priority)
+            )
+
+            layout.addWidget(button)
+
+        layout.addStretch()
+
+        return bar
+
     def _build_layout(self) -> None:
         content_layout = QVBoxLayout()
         content_layout.addWidget(self._active_project_label)
@@ -307,6 +348,7 @@ class MainWindow(QWidget):
         content_layout.addWidget(self._transcript_box)
         content_layout.addWidget(QLabel("Saved Notes"))
         content_layout.addWidget(self._category_bar)
+        content_layout.addWidget(self._priority_bar)
         content_layout.addWidget(self._notes_list, 1)
 
         root_layout = QHBoxLayout(self)
