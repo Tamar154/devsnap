@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from unittest.mock import Mock
 import numpy as np
 import pytest
@@ -8,7 +9,7 @@ from devsnap.controllers.processing_controller import (
     AppState,
     ProcessingController,
 )
-from devsnap.entities import Project
+from devsnap.entities import Capture, Project
 from devsnap.repositories.capture_repository import (
     CaptureRepository,
     CaptureStorageError,
@@ -65,10 +66,19 @@ def recorder() -> FakeRecorder:
     return FakeRecorder()
 
 
+def make_capture(project_id: int, transcript: str) -> Capture:
+    return Capture(
+        id=1,
+        project_id=project_id,
+        transcript=transcript,
+        created_at=datetime.now(timezone.utc),
+    )
+
+
 @pytest.fixture
 def repository() -> Mock:
     repository = Mock(spec=CaptureRepository)
-    repository.list_by_project.return_value = []
+    repository.create.side_effect = make_capture
     return repository
 
 
@@ -187,7 +197,7 @@ def test_invalid_audio_returns_to_ready_without_saving(
     repository.create.assert_not_called()
 
 
-def test_successful_transcription_saves_before_ready(
+def test_successful_transcription_saves_before_extraction(
     controller: ProcessingController,
     repository: Mock,
     events: CaptureEvents,
@@ -196,8 +206,9 @@ def test_successful_transcription_saves_before_ready(
     begin_transcription(controller, session, project_id=42)
     events.order.clear()
 
-    def record_save(project_id: int, transcript: str) -> None:
+    def record_save(project_id: int, transcript: str) -> Capture:
         events.order.append("save")
+        return make_capture(project_id, transcript)
 
     repository.create.side_effect = record_save
 
@@ -241,6 +252,8 @@ def test_failed_save_preserves_transcript_and_reports_warning(
     ]
 
     repository.list_by_project.assert_not_called()
+
+
 @pytest.mark.parametrize("transcript", ["", "   ", "\n\t"])
 def test_blank_transcription_is_not_saved(
     controller: ProcessingController,
@@ -357,7 +370,7 @@ def test_recording_can_resume_after_storage_failure(
 
     controller.on_transcription_completed("First thought")
 
-    repository.create.side_effect = None
+    repository.create.side_effect = make_capture
     repository.create.reset_mock()
 
     controller.start_recording()
@@ -372,5 +385,3 @@ def test_recording_can_resume_after_storage_failure(
         "Second thought",
     ]
     assert events.states[-1] == AppState.EXTRACTING
-
-

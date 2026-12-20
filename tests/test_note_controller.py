@@ -1,1099 +1,517 @@
-from dataclasses import replace
-from datetime import datetime, timezone
-from unittest.mock import Mock, call
+from collections import Counter
+from dataclasses import dataclass, field, replace
+from unittest.mock import Mock, patch
 
 import pytest
 
 from devsnap.controllers.note_controller import NoteController
 from devsnap.controllers.project_controller import ProjectController
-from devsnap.entities import (
-    Note,
-    NoteCategory,
-    NoteDraft,
-    NotePriority,
-    Project,
-)
-from devsnap.repositories.note_repository import (
-    NoteRepository,
-    NoteStorageError,
-)
-from devsnap.repositories.project_repository import ProjectRepository
+from devsnap.entities import Note, NoteCategory, NoteDraft, NotePriority, Project
+from devsnap.repositories.note_repository import NoteRepository, NoteStorageError
 from devsnap.session_state import SessionState
 from devsnap.wiring import connect_project_note_flow
 
-# Fixtures
+
+@dataclass
+class NoteEvents:
+    notes: list[list[Note]] = field(default_factory=list)
+    categories: list[dict[NoteCategory, int]] = field(default_factory=list)
+    priorities: list[dict[NotePriority, int]] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+    def clear(self) -> None:
+        self.notes.clear()
+        self.categories.clear()
+        self.priorities.clear()
+        self.errors.clear()
+
+
+@dataclass
+class ProjectNotes:
+    project: Project
+    bug: Note
+    low_bug: Note
+    done_bug: Note
+    idea: Note
+    task: Note | None = None
+
+    @property
+    def open_notes(self) -> list[Note]:
+        notes = [self.bug, self.low_bug, self.idea]
+        if self.task is not None:
+            notes.append(self.task)
+        return notes
+
+    @property
+    def all_notes(self) -> list[Note]:
+        return [*self.open_notes, self.done_bug]
 
 
 @pytest.fixture
-def repository():
-    repository = Mock(spec=NoteRepository)
-
-    repository.list_notes.return_value = []
-
-    repository.get_category_counts.return_value = {
-        category: 0 for category in NoteCategory
-    }
-
-    repository.get_priority_counts.return_value = {
-        priority: 0 for priority in NotePriority
-    }
-
-    return repository
+def controller(note_repository, session):
+    return NoteController(note_repository, session)
 
 
 @pytest.fixture
-def session():
-    return SessionState()
+def events(controller):
+    recorded = NoteEvents()
+    controller.notes_changed.connect(recorded.notes.append)
+    controller.category_counts_changed.connect(recorded.categories.append)
+    controller.priority_counts_changed.connect(recorded.priorities.append)
+    controller.error_occurred.connect(recorded.errors.append)
+    return recorded
 
 
 @pytest.fixture
-def controller(repository, session):
-    return NoteController(repository, session)
+def project_controller(project_repository, session, controller):
+    project_controller = ProjectController(project_repository, session)
+    connect_project_note_flow(project_controller, controller)
+    return project_controller
 
 
 @pytest.fixture
-def active_project(session):
-    project = Project(id=1, name="DevSnap")
+def dataset(capture_repository, project_repository, note_repository, session):
+    project = project_repository.create("DevSnap")
+    capture = capture_repository.create(project.id, "Thoughts")
+
+    bug, low_bug, done_bug, idea, task = note_repository.create_many(
+        capture.id,
+        [
+            NoteDraft("Fix login", NoteCategory.BUG, NotePriority.HIGH),
+            NoteDraft("Fix alignment", NoteCategory.BUG, NotePriority.LOW),
+            NoteDraft("Fix crash", NoteCategory.BUG, NotePriority.HIGH),
+            NoteDraft("Add dark mode", NoteCategory.IDEA, NotePriority.HIGH),
+            NoteDraft("Write tests", NoteCategory.TASK, NotePriority.MEDIUM),
+        ],
+    )
+    assert note_repository.set_done(done_bug.id, True)
     session.active_project = project
-    return project
+
+    return ProjectNotes(
+        project, bug, low_bug, replace(done_bug, is_done=True), idea, task
+    )
 
 
 @pytest.fixture
-def notes():
-    return [
-        Note(
-            id=1,
-            capture_id=1,
-            content="Fix login validation",
-            category=NoteCategory.BUG,
-            priority=NotePriority.HIGH,
-            is_done=False,
-            created_at=datetime.now(timezone.utc),
-        ),
-        Note(
-            id=2,
-            capture_id=2,
-            content="Add dark mode",
-            category=NoteCategory.IDEA,
-            priority=NotePriority.LOW,
-            is_done=False,
-            created_at=datetime.now(timezone.utc),
-        ),
-    ]
+def other_project(capture_repository, project_repository, note_repository):
+    project = project_repository.create("Other")
+    capture = capture_repository.create(project.id, "Other thoughts")
+    bug, low_bug, done_bug, idea = note_repository.create_many(
+        capture.id,
+        [
+            NoteDraft("Fix other login", NoteCategory.BUG, NotePriority.HIGH),
+            NoteDraft("Fix other alignment", NoteCategory.BUG, NotePriority.LOW),
+            NoteDraft("Fix other crash", NoteCategory.BUG, NotePriority.HIGH),
+            NoteDraft("Improve settings", NoteCategory.IDEA, NotePriority.LOW),
+        ],
+    )
+    assert note_repository.set_done(done_bug.id, True)
+    return ProjectNotes(project, bug, low_bug, replace(done_bug, is_done=True), idea)
 
 
 @pytest.fixture
 def draft():
-    return NoteDraft(
-        content="Fix mobile login validation",
-        category=NoteCategory.TASK,
-        priority=NotePriority.MEDIUM,
+    return NoteDraft("Fix mobile login", NoteCategory.TASK, NotePriority.MEDIUM)
+
+
+def assert_view(
+    events: NoteEvents,
+    visible: list[Note],
+    eligible: list[Note],
+    category: NoteCategory | None = None,
+) -> None:
+    """Verify one complete UI refresh, then consume the recorded signals.
+
+    visible: notes expected in the list after all filters.
+    eligible: project notes allowed by the completion filter, before category
+    or priority filtering. Category counts use all of these; priority counts
+    use only those in the selected category, if any.
+    """
+    expected_notes = sorted(
+        visible, key=lambda note: (note.created_at, note.id), reverse=True
+    )
+    categories = Counter(note.category for note in eligible)
+    priorities = Counter(
+        note.priority
+        for note in eligible
+        if category is None or note.category == category
     )
 
-
-@pytest.fixture
-def changed(controller):
-    listener = Mock()
-    controller.notes_changed.connect(listener)
-    return listener
-
-
-@pytest.fixture
-def errors(controller):
-    listener = Mock()
-    controller.error_occurred.connect(listener)
-    return listener
-
-
-@pytest.fixture
-def category_counts_changed(controller):
-    listener = Mock()
-    controller.category_counts_changed.connect(listener)
-    return listener
-
-
-@pytest.fixture
-def priority_counts_changed(controller):
-    listener = Mock()
-    controller.priority_counts_changed.connect(listener)
-    return listener
-
-
-# Loading notes
-
-
-def test_load_notes_for_active_project(
-    controller, repository, active_project, notes, changed
-):
-    repository.list_notes.return_value = notes
-
-    controller.load_notes()
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=None, priority=None, show_done=False
-    )
-    changed.assert_called_once_with(notes)
-
-
-def test_load_notes_without_active_project(controller, repository, changed):
-    controller.load_notes()
-
-    repository.list_notes.assert_not_called()
-    repository.get_category_counts.assert_not_called()
-    repository.get_priority_counts.assert_not_called()
-
-    changed.assert_called_once_with([])
-
-
-def test_load_notes_for_empty_project(controller, repository, active_project, changed):
-    repository.list_notes.return_value = []
-
-    controller.load_notes()
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=None, priority=None, show_done=False
-    )
-
-    changed.assert_called_once_with([])
-
-
-def test_load_notes_after_switching_projects(
-    controller, repository, session, notes, changed
-):
-    first_project = Project(id=1, name="First project")
-    second_project = Project(id=2, name="Second project")
-
-    repository.list_notes.side_effect = [
-        [notes[0]],
-        [notes[1]],
+    assert events.notes == [expected_notes]
+    assert events.categories == [
+        {category: categories[category] for category in NoteCategory}
     ]
-
-    session.active_project = first_project
-    controller.load_notes()
-
-    session.active_project = second_project
-    controller.load_notes()
-
-    assert changed.call_args_list == [
-        call([notes[0]]),
-        call([notes[1]]),
+    assert events.priorities == [
+        {priority: priorities[priority] for priority in NotePriority}
     ]
-
-    assert repository.list_notes.call_args_list == [
-        call(1, category=None, priority=None, show_done=False),
-        call(2, category=None, priority=None, show_done=False),
-    ]
+    assert events.errors == []
+    events.clear()
 
 
-def test_clearing_active_project_clears_notes(
-    controller, repository, session, active_project, notes, changed
-):
-    repository.list_notes.return_value = notes
+# Loading and switching projects
+
+
+def test_load_notes_for_active_project(controller, dataset, events):
+    controller.load_notes()
+
+    assert_view(events, dataset.open_notes, dataset.open_notes)
+
+
+def test_load_notes_for_empty_project(controller, project_repository, session, events):
+    session.active_project = project_repository.create("Empty")
 
     controller.load_notes()
+
+    assert_view(events, [], [])
+
+
+def test_no_active_project_does_not_query_repository():
+    note_repository = Mock(spec=NoteRepository)
+    controller = NoteController(note_repository, SessionState())
+    events = NoteEvents()
+    controller.notes_changed.connect(events.notes.append)
+    controller.category_counts_changed.connect(events.categories.append)
+    controller.priority_counts_changed.connect(events.priorities.append)
+    controller.error_occurred.connect(events.errors.append)
+
+    controller.load_notes()
+    assert_view(events, [], [])
+
+    controller.set_category(NoteCategory.BUG)
+    assert_view(events, [], [])
+
+    controller.set_priority(NotePriority.HIGH)
+    assert_view(events, [], [])
+
+    controller.set_show_done(True)
+    assert_view(events, [], [])
+
+    # No database access should occur when there is no active project.
+    assert note_repository.method_calls == []
+
+
+def test_clearing_active_project_clears_view(controller, dataset, session, events):
+    controller.load_notes()
+    assert_view(events, dataset.open_notes, dataset.open_notes)
 
     session.active_project = None
     controller.load_notes()
 
-    assert changed.call_args_list == [
-        call(notes),
-        call([]),
-    ]
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=None, priority=None, show_done=False
-    )
+    assert_view(events, [], [])
 
 
-# Project controller integration
-
-
-def test_selecting_project_triggers_note_loading(
-    controller, repository, session, notes, changed
+@pytest.mark.parametrize("connected", [False, True])
+def test_switching_projects_refreshes_notes_and_counts(
+    controller, project_controller, dataset, other_project, session, events, connected
 ):
-    project_repository = Mock(spec=ProjectRepository)
-    project_controller = ProjectController(project_repository, session)
+    if connected:
+        session.active_project = None
+        project_controller.select_project(dataset.project.id)
+    else:
+        session.active_project = dataset.project
+        controller.load_notes()
+    assert_view(events, dataset.open_notes, dataset.open_notes)
 
-    connect_project_note_flow(
-        projects=project_controller,
-        note_controller=controller,
-    )
+    if connected:
+        project_controller.select_project(other_project.project.id)
+    else:
+        session.active_project = other_project.project
+        controller.load_notes()
 
-    project = Project(id=1, name="DevSnap")
-
-    project_repository.get.return_value = project
-    repository.list_notes.return_value = notes
-
-    project_controller.select_project(1)
-
-    assert session.active_project == project
-
-    project_repository.get.assert_called_once_with(1)
-
-    repository.list_notes.assert_called_once_with(
-        1, category=None, priority=None, show_done=False
-    )
-
-    changed.assert_called_once_with(notes)
+    assert session.active_project == other_project.project
+    assert_view(events, other_project.open_notes, other_project.open_notes)
 
 
-def test_switching_projects_through_connected_controllers(
-    controller, repository, session, notes, changed
+def test_deleting_active_project_clears_view(
+    project_controller, dataset, events, note_repository, session
 ):
-    project_repository = Mock(spec=ProjectRepository)
-    project_controller = ProjectController(project_repository, session)
+    project_controller.select_project(dataset.project.id)
+    assert_view(events, dataset.open_notes, dataset.open_notes)
 
-    connect_project_note_flow(
-        projects=project_controller,
-        note_controller=controller,
-    )
-
-    first_project = Project(id=1, name="First project")
-    second_project = Project(id=2, name="Second project")
-
-    project_repository.get.side_effect = [
-        first_project,
-        second_project,
-    ]
-
-    repository.list_notes.side_effect = [
-        [notes[0]],
-        [notes[1]],
-    ]
-
-    project_controller.select_project(1)
-    project_controller.select_project(2)
-
-    assert session.active_project == second_project
-
-    assert repository.list_notes.call_args_list == [
-        call(1, category=None, priority=None, show_done=False),
-        call(2, category=None, priority=None, show_done=False),
-    ]
-
-    assert changed.call_args_list == [
-        call([notes[0]]),
-        call([notes[1]]),
-    ]
-
-
-def test_deleting_active_project_clears_notes(
-    controller, repository, session, notes, changed
-):
-    project_repository = Mock(spec=ProjectRepository)
-    project_controller = ProjectController(project_repository, session)
-
-    connect_project_note_flow(
-        projects=project_controller,
-        note_controller=controller,
-    )
-
-    project = Project(id=1, name="DevSnap")
-
-    project_repository.get.return_value = project
-    project_repository.delete.return_value = True
-    project_repository.list_all.return_value = []
-
-    repository.list_notes.return_value = notes
-
-    project_controller.select_project(1)
-    project_controller.delete_project(1)
+    project_controller.delete_project(dataset.project.id)
 
     assert session.active_project is None
+    assert_view(events, [], [])
+    assert note_repository.list_notes(dataset.project.id, show_done=True) == []
 
-    assert changed.call_args_list == [
-        call(notes),
-        call([]),
-    ]
 
-    project_repository.delete.assert_called_once_with(1)
+# Filter behavior
 
-    repository.list_notes.assert_called_once_with(
-        1, category=None, priority=None, show_done=False
-    )
 
-
-# Updating notes
-
-
-def test_update_note_refreshes_notes(
-    controller, repository, active_project, notes, draft, changed, errors
-):
-    updated_note = replace(
-        notes[0],
-        content=draft.content,
-        category=draft.category,
-        priority=draft.priority,
-    )
-
-    repository.update.return_value = True
-    repository.list_notes.return_value = [updated_note, notes[1]]
-
-    controller.update_note(notes[0].id, draft)
-
-    repository.update.assert_called_once_with(notes[0].id, draft)
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=None, priority=None, show_done=False
-    )
-
-    changed.assert_called_once_with([updated_note, notes[1]])
-    errors.assert_not_called()
-
-
-def test_update_nonexistent_note(
-    controller, repository, active_project, draft, changed, errors
-):
-    repository.update.return_value = False
-
-    controller.update_note(123, draft)
-
-    repository.update.assert_called_once_with(123, draft)
-    repository.list_notes.assert_not_called()
-
-    changed.assert_not_called()
-    errors.assert_called_once_with("Note doesn't exist")
-
-
-def test_update_note_storage_failure(
-    controller, repository, active_project, draft, changed, errors
-):
-    repository.update.side_effect = NoteStorageError("Could not update note.")
-
-    controller.update_note(1, draft)
-
-    repository.update.assert_called_once_with(1, draft)
-    repository.list_notes.assert_not_called()
-
-    changed.assert_not_called()
-    errors.assert_called_once_with("Could not update note.")
-
-
-# Note completion
-
-
-@pytest.mark.parametrize("is_done", [True, False])
-def test_set_note_done_refreshes_notes(
-    controller, repository, active_project, notes, changed, errors, is_done
-):
-    updated_note = replace(notes[0], is_done=is_done)
-
-    repository.set_done.return_value = True
-    repository.list_notes.return_value = [updated_note, notes[1]]
-
-    controller.set_note_done(notes[0].id, is_done)
-
-    repository.set_done.assert_called_once_with(notes[0].id, is_done)
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=None, priority=None, show_done=False
-    )
-
-    changed.assert_called_once_with([updated_note, notes[1]])
-    errors.assert_not_called()
-
-
-def test_set_done_nonexistent_note(
-    controller, repository, active_project, changed, errors
-):
-    repository.set_done.return_value = False
-
-    controller.set_note_done(123, True)
-
-    repository.set_done.assert_called_once_with(123, True)
-    repository.list_notes.assert_not_called()
-
-    changed.assert_not_called()
-    errors.assert_called_once_with("Note doesn't exist")
-
-
-def test_set_note_done_storage_failure(
-    controller, repository, active_project, changed, errors
-):
-    repository.set_done.side_effect = NoteStorageError(
-        "Could not mark note's completion flag"
-    )
-
-    controller.set_note_done(1, True)
-
-    repository.set_done.assert_called_once_with(1, True)
-    repository.list_notes.assert_not_called()
-
-    changed.assert_not_called()
-    errors.assert_called_once_with("Could not mark note's completion flag")
-
-
-# Deleting notes
-
-
-def test_delete_note_refreshes_notes(
-    controller, repository, active_project, notes, changed, errors
-):
-    repository.delete.return_value = True
-    repository.list_notes.return_value = [notes[1]]
-
-    controller.delete_note(notes[0].id)
-
-    repository.delete.assert_called_once_with(notes[0].id)
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=None, priority=None, show_done=False
-    )
-
-    changed.assert_called_once_with([notes[1]])
-    errors.assert_not_called()
-
-
-def test_delete_last_note_clears_notes(
-    controller, repository, active_project, changed, errors
-):
-    repository.delete.return_value = True
-    repository.list_notes.return_value = []
-
-    controller.delete_note(1)
-
-    repository.delete.assert_called_once_with(1)
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=None, priority=None, show_done=False
-    )
-
-    changed.assert_called_once_with([])
-    errors.assert_not_called()
-
-
-def test_delete_nonexistent_note(
-    controller, repository, active_project, changed, errors
-):
-    repository.delete.return_value = False
-
-    controller.delete_note(123)
-
-    repository.delete.assert_called_once_with(123)
-    repository.list_notes.assert_not_called()
-
-    changed.assert_not_called()
-    errors.assert_called_once_with("Note doesn't exist")
-
-
-def test_delete_note_storage_failure(
-    controller, repository, active_project, changed, errors
-):
-    repository.delete.side_effect = NoteStorageError("Could not delete note.")
-
-    controller.delete_note(1)
-
-    repository.delete.assert_called_once_with(1)
-    repository.list_notes.assert_not_called()
-
-    changed.assert_not_called()
-    errors.assert_called_once_with("Could not delete note.")
-
-
-# Recovery after failure
-
-
-def test_controller_recovers_after_storage_failure(
-    controller, repository, active_project, notes, draft, changed, errors
-):
-    repository.update.side_effect = NoteStorageError("Update failed.")
-
-    controller.update_note(notes[0].id, draft)
-
-    errors.assert_called_once_with("Update failed.")
-    changed.assert_not_called()
-    repository.list_notes.assert_not_called()
-
-    repository.update.side_effect = None
-    repository.update.return_value = True
-
-    updated_note = replace(
-        notes[0],
-        content=draft.content,
-        category=draft.category,
-        priority=draft.priority,
-    )
-
-    repository.list_notes.return_value = [updated_note, notes[1]]
-
-    controller.update_note(notes[0].id, draft)
-
-    assert repository.update.call_count == 2
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=None, priority=None, show_done=False
-    )
-
-    changed.assert_called_once_with([updated_note, notes[1]])
-    errors.assert_called_once_with("Update failed.")
-
-
-# Category filtering
-
-
-def test_set_category_reloads_filtered_notes(
-    controller, repository, active_project, notes, changed
-):
-    repository.list_notes.return_value = [notes[0]]
-
+def test_category_filter_and_reset(controller, dataset, events):
     controller.set_category(NoteCategory.BUG)
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=NoteCategory.BUG, priority=None, show_done=False
+    assert_view(
+        events, [dataset.bug, dataset.low_bug], dataset.open_notes, NoteCategory.BUG
     )
 
-    changed.assert_called_once_with([notes[0]])
-
-
-def test_clearing_category_filter_reloads_all_notes(
-    controller, repository, active_project, notes, changed
-):
-    repository.list_notes.side_effect = [
-        [notes[0]],
-        notes,
-    ]
-
-    controller.set_category(NoteCategory.BUG)
     controller.set_category(None)
-
-    assert repository.list_notes.call_args_list == [
-        call(1, category=NoteCategory.BUG, priority=None, show_done=False),
-        call(1, category=None, priority=None, show_done=False),
-    ]
-
-    assert changed.call_args_list == [
-        call([notes[0]]),
-        call(notes),
-    ]
+    assert_view(events, dataset.open_notes, dataset.open_notes)
 
 
-def test_category_filter_is_preserved_after_project_switch(
-    controller, repository, session, active_project
-):
-    controller.set_category(NoteCategory.BUG)
-
-    session.active_project = Project(id=2, name="Second project")
-    controller.load_notes()
-
-    assert repository.list_notes.call_args_list == [
-        call(1, category=NoteCategory.BUG, priority=None, show_done=False),
-        call(2, category=NoteCategory.BUG, priority=None, show_done=False),
-    ]
-
-
-def test_category_filter_is_preserved_after_deletion(
-    controller, repository, active_project
-):
-    repository.delete.return_value = True
-
-    controller.set_category(NoteCategory.BUG)
-    controller.delete_note(1)
-
-    assert repository.list_notes.call_args_list == [
-        call(1, category=NoteCategory.BUG, priority=None, show_done=False),
-        call(1, category=NoteCategory.BUG, priority=None, show_done=False),
-    ]
-
-
-# Category counts
-
-
-def test_load_notes_emits_category_counts(
-    controller, repository, active_project, notes, category_counts_changed
-):
-    counts = {category: 0 for category in NoteCategory}
-    counts[NoteCategory.BUG] = 1
-    counts[NoteCategory.IDEA] = 1
-
-    repository.list_notes.return_value = notes
-    repository.get_category_counts.return_value = counts
-
-    controller.load_notes()
-
-    repository.get_category_counts.assert_called_once_with(
-        active_project.id, show_done=False
-    )
-
-    category_counts_changed.assert_called_once_with(counts)
-
-
-def test_no_active_project_emits_zero_counts(
-    controller, repository, category_counts_changed
-):
-    controller.load_notes()
-
-    repository.get_category_counts.assert_not_called()
-
-    category_counts_changed.assert_called_once_with(
-        {category: 0 for category in NoteCategory}
-    )
-
-
-def test_category_filter_does_not_affect_counts(
-    controller, repository, active_project, notes, category_counts_changed
-):
-    counts = {category: 0 for category in NoteCategory}
-    counts[NoteCategory.BUG] = 1
-    counts[NoteCategory.IDEA] = 1
-
-    repository.list_notes.side_effect = [
-        notes,
-        [notes[0]],
-    ]
-
-    repository.get_category_counts.return_value = counts
-
-    controller.load_notes()
-    controller.set_category(NoteCategory.BUG)
-
-    assert repository.get_category_counts.call_args_list == [
-        call(1, show_done=False),
-        call(1, show_done=False),
-    ]
-
-    assert category_counts_changed.call_args_list == [
-        call(counts),
-        call(counts),
-    ]
-
-
-def test_counts_refresh_after_switching_projects(
-    controller, repository, session, active_project, category_counts_changed
-):
-    first_counts = {category: 0 for category in NoteCategory}
-    first_counts[NoteCategory.BUG] = 2
-
-    second_counts = {category: 0 for category in NoteCategory}
-    second_counts[NoteCategory.IDEA] = 3
-
-    repository.get_category_counts.side_effect = [
-        first_counts,
-        second_counts,
-    ]
-
-    controller.load_notes()
-
-    session.active_project = Project(id=2, name="Second")
-    controller.load_notes()
-
-    assert repository.get_category_counts.call_args_list == [
-        call(1, show_done=False),
-        call(2, show_done=False),
-    ]
-
-    assert category_counts_changed.call_args_list == [
-        call(first_counts),
-        call(second_counts),
-    ]
-
-
-def test_counts_refresh_after_deleting_note(
-    controller, repository, active_project, category_counts_changed
-):
-    before = {category: 0 for category in NoteCategory}
-    before[NoteCategory.BUG] = 1
-
-    after = {category: 0 for category in NoteCategory}
-
-    repository.get_category_counts.side_effect = [before, after]
-    repository.delete.return_value = True
-
-    controller.load_notes()
-    controller.delete_note(1)
-
-    assert category_counts_changed.call_args_list == [
-        call(before),
-        call(after),
-    ]
-
-
-def test_counts_refresh_after_updating_note(
-    controller, repository, active_project, draft, category_counts_changed
-):
-    before = {category: 0 for category in NoteCategory}
-    before[NoteCategory.BUG] = 1
-
-    after = {category: 0 for category in NoteCategory}
-    after[draft.category] = 1
-
-    repository.get_category_counts.side_effect = [before, after]
-    repository.update.return_value = True
-
-    controller.load_notes()
-    controller.update_note(1, draft)
-
-    assert category_counts_changed.call_args_list == [
-        call(before),
-        call(after),
-    ]
-
-
-# Priority filtering
-
-
-def test_set_priority_reloads_filtered_notes(
-    controller, repository, active_project, notes, changed
-):
-    repository.list_notes.return_value = [notes[0]]
-
+def test_priority_filter_and_reset(controller, dataset, events):
     controller.set_priority(NotePriority.HIGH)
+    assert_view(events, [dataset.bug, dataset.idea], dataset.open_notes)
 
-    repository.list_notes.assert_called_once_with(
-        active_project.id, category=None, priority=NotePriority.HIGH, show_done=False
-    )
-
-    changed.assert_called_once_with([notes[0]])
-
-
-def test_category_and_priority_filters_work_together(
-    controller, repository, active_project
-):
-    controller.set_category(NoteCategory.BUG)
-    controller.set_priority(NotePriority.HIGH)
-
-    repository.list_notes.assert_called_with(
-        active_project.id,
-        category=NoteCategory.BUG,
-        priority=NotePriority.HIGH,
-        show_done=False,
-    )
-
-
-def test_clearing_priority_preserves_category(controller, repository, active_project):
-    controller.set_category(NoteCategory.BUG)
-    controller.set_priority(NotePriority.HIGH)
     controller.set_priority(None)
-
-    repository.list_notes.assert_called_with(
-        active_project.id,
-        category=NoteCategory.BUG,
-        priority=None,
-        show_done=False,
-    )
+    assert_view(events, dataset.open_notes, dataset.open_notes)
 
 
-def test_clearing_category_preserves_priority(controller, repository, active_project):
+@pytest.mark.parametrize("clear_category", [False, True])
+def test_combined_filters_and_reset(controller, dataset, events, clear_category):
     controller.set_category(NoteCategory.BUG)
-    controller.set_priority(NotePriority.HIGH)
-    controller.set_category(None)
-
-    repository.list_notes.assert_called_with(
-        active_project.id,
-        category=None,
-        priority=NotePriority.HIGH,
-        show_done=False,
+    assert_view(
+        events, [dataset.bug, dataset.low_bug], dataset.open_notes, NoteCategory.BUG
     )
-
-
-def test_priority_filter_is_preserved_after_project_switch(
-    controller, repository, session, active_project
-):
-    controller.set_category(NoteCategory.BUG)
-    controller.set_priority(NotePriority.HIGH)
-
-    session.active_project = Project(id=2, name="Second project")
-    controller.load_notes()
-
-    repository.list_notes.assert_called_with(
-        2,
-        category=NoteCategory.BUG,
-        priority=NotePriority.HIGH,
-        show_done=False,
-    )
-
-
-def test_priority_filter_is_preserved_after_deletion(
-    controller, repository, active_project
-):
-    repository.delete.return_value = True
 
     controller.set_priority(NotePriority.HIGH)
-    controller.delete_note(1)
+    assert_view(events, [dataset.bug], dataset.open_notes, NoteCategory.BUG)
 
-    repository.list_notes.assert_called_with(
-        active_project.id,
-        category=None,
-        priority=NotePriority.HIGH,
-        show_done=False,
-    )
+    if clear_category:
+        controller.set_category(None)
+        assert_view(events, [dataset.bug, dataset.idea], dataset.open_notes)
+    else:
+        controller.set_priority(None)
+        assert_view(
+            events, [dataset.bug, dataset.low_bug], dataset.open_notes, NoteCategory.BUG
+        )
 
 
-# Priority counts
-
-
-def test_load_notes_emits_priority_counts(
-    controller, repository, active_project, priority_counts_changed
-):
-    counts = {
-        NotePriority.HIGH: 2,
-        NotePriority.MEDIUM: 1,
-        NotePriority.LOW: 0,
-    }
-
-    repository.get_priority_counts.return_value = counts
-
+def test_show_done_toggles_notes_and_both_counts(controller, dataset, events):
     controller.load_notes()
-
-    repository.get_priority_counts.assert_called_once_with(
-        active_project.id, category=None, show_done=False
-    )
-
-    priority_counts_changed.assert_called_once_with(counts)
-
-
-def test_no_active_project_emits_zero_priority_counts(
-    controller, repository, priority_counts_changed
-):
-    controller.load_notes()
-
-    repository.get_priority_counts.assert_not_called()
-
-    priority_counts_changed.assert_called_once_with(
-        {priority: 0 for priority in NotePriority}
-    )
-
-
-def test_priority_counts_depend_on_selected_category(
-    controller, repository, active_project, priority_counts_changed
-):
-    all_counts = {
-        NotePriority.HIGH: 2,
-        NotePriority.MEDIUM: 1,
-        NotePriority.LOW: 1,
-    }
-
-    bug_counts = {
-        NotePriority.HIGH: 1,
-        NotePriority.MEDIUM: 0,
-        NotePriority.LOW: 1,
-    }
-
-    repository.get_priority_counts.side_effect = [
-        all_counts,
-        bug_counts,
-    ]
-
-    controller.load_notes()
-    controller.set_category(NoteCategory.BUG)
-
-    assert repository.get_priority_counts.call_args_list == [
-        call(1, category=None, show_done=False),
-        call(1, category=NoteCategory.BUG, show_done=False),
-    ]
-
-    assert priority_counts_changed.call_args_list == [
-        call(all_counts),
-        call(bug_counts),
-    ]
-
-
-def test_priority_selection_does_not_affect_priority_counts(
-    controller, repository, active_project, priority_counts_changed
-):
-    counts = {
-        NotePriority.HIGH: 2,
-        NotePriority.MEDIUM: 1,
-        NotePriority.LOW: 1,
-    }
-
-    repository.get_priority_counts.return_value = counts
-
-    controller.load_notes()
-    controller.set_priority(NotePriority.HIGH)
-
-    assert repository.get_priority_counts.call_args_list == [
-        call(1, category=None, show_done=False),
-        call(1, category=None, show_done=False),
-    ]
-
-    assert priority_counts_changed.call_args_list == [
-        call(counts),
-        call(counts),
-    ]
-
-
-# Completion filtering
-
-
-def test_show_done_is_disabled_by_default(controller, repository, active_project):
-    controller.load_notes()
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
-        show_done=False,
-    )
-
-
-@pytest.mark.parametrize("show_done", [True, False])
-def test_set_show_done_reloads_notes(
-    controller, repository, active_project, changed, notes, show_done
-):
-    repository.list_notes.return_value = notes
-
-    controller.set_show_done(show_done)
-
-    repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
-        show_done=show_done,
-    )
-
-    changed.assert_called_once_with(notes)
-
-
-def test_show_done_preserves_category_and_priority_filters(
-    controller, repository, active_project
-):
-    controller.set_category(NoteCategory.BUG)
-    controller.set_priority(NotePriority.HIGH)
-    controller.set_show_done(True)
-
-    repository.list_notes.assert_called_with(
-        active_project.id,
-        category=NoteCategory.BUG,
-        priority=NotePriority.HIGH,
-        show_done=True,
-    )
-
-
-def test_category_and_priority_changes_preserve_show_done(
-    controller, repository, active_project
-):
-    controller.set_show_done(True)
-    controller.set_category(NoteCategory.IDEA)
-    controller.set_priority(NotePriority.LOW)
-
-    repository.list_notes.assert_called_with(
-        active_project.id,
-        category=NoteCategory.IDEA,
-        priority=NotePriority.LOW,
-        show_done=True,
-    )
-
-
-def test_show_done_is_preserved_after_project_switch(
-    controller, repository, session, active_project
-):
-    controller.set_show_done(True)
-
-    session.active_project = Project(id=2, name="Second project")
-    controller.load_notes()
-
-    repository.list_notes.assert_called_with(
-        2,
-        category=None,
-        priority=None,
-        show_done=True,
-    )
-
-
-def test_show_done_is_preserved_after_note_completion(
-    controller, repository, active_project
-):
-    repository.set_done.return_value = True
+    assert_view(events, dataset.open_notes, dataset.open_notes)
 
     controller.set_show_done(True)
-    controller.set_note_done(1, True)
+    assert_view(events, dataset.all_notes, dataset.all_notes)
 
-    repository.list_notes.assert_called_with(
-        active_project.id,
-        category=None,
-        priority=None,
-        show_done=True,
-    )
-
-
-# Counts with completion filtering
-
-
-@pytest.mark.parametrize("show_done", [True, False])
-def test_show_done_is_passed_to_both_count_queries(
-    controller, repository, active_project, show_done
-):
-    controller.set_category(NoteCategory.BUG)
-
-    repository.reset_mock()
-
-    controller.set_show_done(show_done)
-
-    repository.get_category_counts.assert_called_once_with(
-        active_project.id,
-        show_done=show_done,
-    )
-
-    repository.get_priority_counts.assert_called_once_with(
-        active_project.id,
-        category=NoteCategory.BUG,
-        show_done=show_done,
-    )
-
-
-def test_toggling_show_done_refreshes_both_counts(
-    controller,
-    repository,
-    active_project,
-    category_counts_changed,
-    priority_counts_changed,
-):
-    incomplete_categories = {category: 0 for category in NoteCategory}
-    incomplete_categories[NoteCategory.BUG] = 1
-
-    all_categories = {category: 0 for category in NoteCategory}
-    all_categories[NoteCategory.BUG] = 2
-
-    incomplete_priorities = {priority: 0 for priority in NotePriority}
-    incomplete_priorities[NotePriority.HIGH] = 1
-
-    all_priorities = {priority: 0 for priority in NotePriority}
-    all_priorities[NotePriority.HIGH] = 2
-
-    repository.get_category_counts.side_effect = [
-        incomplete_categories,
-        all_categories,
-        incomplete_categories,
-    ]
-
-    repository.get_priority_counts.side_effect = [
-        incomplete_priorities,
-        all_priorities,
-        incomplete_priorities,
-    ]
-
-    controller.load_notes()
-    controller.set_show_done(True)
     controller.set_show_done(False)
-
-    assert category_counts_changed.call_args_list == [
-        call(incomplete_categories),
-        call(all_categories),
-        call(incomplete_categories),
-    ]
-
-    assert priority_counts_changed.call_args_list == [
-        call(incomplete_priorities),
-        call(all_priorities),
-        call(incomplete_priorities),
-    ]
+    assert_view(events, dataset.open_notes, dataset.open_notes)
 
 
-def test_changing_show_done_without_active_project(
-    controller, repository, changed, category_counts_changed, priority_counts_changed
+@pytest.mark.parametrize("completion_first", [False, True])
+def test_completion_filter_combines_with_other_filters(
+    controller, dataset, events, completion_first
 ):
-    controller.set_show_done(True)
+    if completion_first:
+        controller.set_show_done(True)
+        assert_view(events, dataset.all_notes, dataset.all_notes)
 
-    repository.list_notes.assert_not_called()
-    repository.get_category_counts.assert_not_called()
-    repository.get_priority_counts.assert_not_called()
+    controller.set_category(NoteCategory.BUG)
+    eligible = dataset.all_notes if completion_first else dataset.open_notes
+    visible = [dataset.bug, dataset.low_bug]
+    if completion_first:
+        visible.append(dataset.done_bug)
+    assert_view(events, visible, eligible, NoteCategory.BUG)
 
-    changed.assert_called_once_with([])
+    controller.set_priority(NotePriority.HIGH)
+    visible = [dataset.bug, dataset.done_bug] if completion_first else [dataset.bug]
+    assert_view(events, visible, eligible, NoteCategory.BUG)
 
-    category_counts_changed.assert_called_once_with(
-        {category: 0 for category in NoteCategory}
+    if not completion_first:
+        controller.set_show_done(True)
+        assert_view(
+            events, [dataset.bug, dataset.done_bug], dataset.all_notes, NoteCategory.BUG
+        )
+
+    controller.set_show_done(False)
+    assert_view(events, [dataset.bug], dataset.open_notes, NoteCategory.BUG)
+
+
+@pytest.mark.parametrize("show_done", [False, True])
+@pytest.mark.parametrize(
+    ("category", "priority", "visible_names"),
+    [
+        (None, None, ("bug", "low_bug", "idea", "done_bug")),
+        (NoteCategory.BUG, None, ("bug", "low_bug", "done_bug")),
+        (None, NotePriority.HIGH, ("bug", "done_bug")),
+        (NoteCategory.BUG, NotePriority.HIGH, ("bug", "done_bug")),
+        (NoteCategory.IDEA, NotePriority.LOW, ("idea",)),
+    ],
+)
+def test_filters_survive_project_switch(
+    controller, project_controller, dataset, other_project, events,
+    show_done, category, priority, visible_names,
+):
+    controller.set_category(category)
+    controller.set_priority(priority)
+    controller.set_show_done(show_done)
+    events.clear()
+
+    project_controller.select_project(other_project.project.id)
+
+    visible = [
+        getattr(other_project, name)
+        for name in visible_names
+        if show_done or name != "done_bug"
+    ]
+    eligible = other_project.all_notes if show_done else other_project.open_notes
+    assert_view(events, visible, eligible, category)
+
+
+# Note management
+
+
+def test_update_note_refreshes_notes_and_counts(controller, note_repository, dataset, draft, events):
+    controller.load_notes()
+    assert_view(events, dataset.open_notes, dataset.open_notes)
+
+    controller.update_note(dataset.bug.id, draft)
+
+    updated = replace(
+        dataset.bug,
+        content=draft.content,
+        category=draft.category,
+        priority=draft.priority,
     )
+    expected = [updated, *[note for note in dataset.open_notes if note.id != dataset.bug.id]]
+    assert_view(events, expected, expected)
+    assert set(note_repository.list_notes(dataset.project.id)) == set(expected)
 
-    priority_counts_changed.assert_called_once_with(
-        {priority: 0 for priority in NotePriority}
+
+def test_edit_can_move_note_out_of_selected_filter(controller, dataset, draft, events):
+    controller.set_category(NoteCategory.BUG)
+    controller.set_priority(NotePriority.HIGH)
+    events.clear()
+
+    controller.update_note(dataset.bug.id, draft)
+
+    updated = replace(
+        dataset.bug,
+        content=draft.content,
+        category=draft.category,
+        priority=draft.priority,
     )
+    eligible = [updated, *[note for note in dataset.open_notes if note.id != dataset.bug.id]]
+    assert_view(events, [], eligible, NoteCategory.BUG)
+
+
+@pytest.mark.parametrize("show_done", [False, True])
+def test_completion_and_reopening_refresh_view(controller, note_repository, dataset, events, show_done):
+    controller.set_show_done(show_done)
+    events.clear()
+
+    controller.set_note_done(dataset.bug.id, True)
+
+    completed = replace(dataset.bug, is_done=True)
+    expected = [note for note in dataset.open_notes if note.id != dataset.bug.id]
+    if show_done:
+        expected += [completed, dataset.done_bug]
+    assert_view(events, expected, expected)
+    assert completed in note_repository.list_notes(dataset.project.id, show_done=True)
+
+    controller.set_note_done(dataset.bug.id, False)
+
+    expected = dataset.all_notes if show_done else dataset.open_notes
+    assert_view(events, expected, expected)
+    assert dataset.bug in note_repository.list_notes(dataset.project.id, show_done=True)
+
+
+def test_delete_note_refreshes_notes_and_counts(controller, note_repository, dataset, events):
+    controller.load_notes()
+    assert_view(events, dataset.open_notes, dataset.open_notes)
+
+    controller.delete_note(dataset.bug.id)
+
+    expected = [note for note in dataset.open_notes if note.id != dataset.bug.id]
+    assert_view(events, expected, expected)
+    assert {note.id for note in note_repository.list_notes(dataset.project.id, show_done=True)} == {
+        note.id for note in [*expected, dataset.done_bug]
+    }
+
+
+@pytest.mark.parametrize(
+    ("category", "priority", "visible_ids"),
+    [
+        (NoteCategory.BUG, None, ("low_bug",)),
+        (None, NotePriority.HIGH, ("idea",)),
+        (NoteCategory.BUG, NotePriority.HIGH, ()),
+    ],
+)
+def test_filters_survive_deletion(controller, dataset, events, category, priority, visible_ids):
+    controller.set_category(category)
+    controller.set_priority(priority)
+    events.clear()
+
+    controller.delete_note(dataset.bug.id)
+
+    visible = [getattr(dataset, name) for name in visible_ids]
+    eligible = [note for note in dataset.open_notes if note.id != dataset.bug.id]
+    assert_view(events, visible, eligible, category)
+
+
+def test_delete_last_note_clears_view(
+    controller, note_repository, capture_repository, project_repository, session, events
+):
+    project = project_repository.create("Single note")
+    session.active_project = project
+    capture = capture_repository.create(project.id, "A thought")
+    note = note_repository.create_many(
+        capture.id, [NoteDraft("Fix login", NoteCategory.BUG, NotePriority.HIGH)]
+    )[0]
+    controller.load_notes()
+    assert_view(events, [note], [note])
+
+    controller.delete_note(note.id)
+
+    assert_view(events, [], [])
+    assert note_repository.list_notes(project.id, show_done=True) == []
+
+
+# Error handling
+
+
+@pytest.mark.parametrize("operation", ["update", "set_done", "delete"])
+def test_nonexistent_note_reports_error(controller, dataset, events, draft, operation):
+    if operation == "update":
+        controller.update_note(999, draft)
+    elif operation == "set_done":
+        controller.set_note_done(999, True)
+    else:
+        controller.delete_note(999)
+
+    assert events.errors == ["Note doesn't exist"]
+    assert events.notes == []
+    assert events.categories == []
+    assert events.priorities == []
+
+
+@pytest.mark.parametrize("operation", ["update", "set_done", "delete"])
+def test_storage_error_does_not_refresh_and_controller_recovers(
+    controller, note_repository, dataset, events, draft, operation
+):
+    controller.load_notes()
+    assert_view(events, dataset.open_notes, dataset.open_notes)
+
+    # Simulate failure at the repository boundary, not a particular SQL query.
+    with patch.object(note_repository, operation, side_effect=NoteStorageError("Save failed.")):
+        if operation == "update":
+            controller.update_note(dataset.bug.id, draft)
+        elif operation == "set_done":
+            controller.set_note_done(dataset.bug.id, True)
+        else:
+            controller.delete_note(dataset.bug.id)
+
+    assert events.errors == ["Save failed."]
+    assert events.notes == []
+    assert events.categories == []
+    assert events.priorities == []
+    assert set(note_repository.list_notes(dataset.project.id, show_done=True)) == set(dataset.all_notes)
+    events.clear()
+
+    # Retry the same action against the working repository.
+    remaining = [note for note in dataset.open_notes if note.id != dataset.bug.id]
+    if operation == "update":
+        controller.update_note(dataset.bug.id, draft)
+        remaining.append(
+            replace(
+                dataset.bug,
+                content=draft.content,
+                category=draft.category,
+                priority=draft.priority,
+            )
+        )
+    elif operation == "set_done":
+        controller.set_note_done(dataset.bug.id, True)
+    else:
+        controller.delete_note(dataset.bug.id)
+
+    assert_view(events, remaining, remaining)

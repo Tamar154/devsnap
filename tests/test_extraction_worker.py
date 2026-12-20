@@ -3,12 +3,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from devsnap.entities import Capture, NoteCategory, NotePriority
+from devsnap.entities import Capture, NoteCategory, NoteDraft, NotePriority
 from devsnap.extraction.extraction_worker import ExtractionWorker
 from devsnap.extraction.note_extractor import (
     NoteExtractor,
     NoteExtractionError,
-    ExtractedNote,
 )
 
 
@@ -25,7 +24,7 @@ def capture():
 @pytest.fixture
 def extracted_notes():
     return [
-        ExtractedNote(
+        NoteDraft(
             content="Fix the login validation.",
             category=NoteCategory.BUG,
             priority=NotePriority.HIGH,
