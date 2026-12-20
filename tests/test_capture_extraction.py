@@ -506,6 +506,7 @@ def test_connected_extraction_flow(
         capture.project_id,
         category=None,
         priority=None,
+        show_done=False,
     )
 
     window.show_notes.assert_called_once_with(persisted_notes)
@@ -630,9 +631,10 @@ def test_successful_extraction_refreshes_all_project_notes(
             capture.project_id,
             category=None,
             priority=None,
+            show_done=False,
         ),
-        call.get_category_counts(capture.project_id),
-        call.get_priority_counts(capture.project_id, None),
+        call.get_category_counts(capture.project_id, show_done=False),
+        call.get_priority_counts(capture.project_id, category=None, show_done=False),
     ]
 
     window.show_notes.assert_called_once_with(all_notes)
@@ -676,6 +678,7 @@ def test_empty_extraction_preserves_existing_displayed_notes(connected_flow, cap
         capture.project_id,
         category=None,
         priority=None,
+        show_done=False,
     )
 
     window.show_notes.assert_called_once_with(existing_notes)

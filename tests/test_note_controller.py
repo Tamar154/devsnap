@@ -130,9 +130,7 @@ def test_load_notes_for_active_project(
     controller.load_notes()
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
+        active_project.id, category=None, priority=None, show_done=False
     )
     changed.assert_called_once_with(notes)
 
@@ -153,9 +151,7 @@ def test_load_notes_for_empty_project(controller, repository, active_project, ch
     controller.load_notes()
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
+        active_project.id, category=None, priority=None, show_done=False
     )
 
     changed.assert_called_once_with([])
@@ -184,8 +180,8 @@ def test_load_notes_after_switching_projects(
     ]
 
     assert repository.list_notes.call_args_list == [
-        call(1, category=None, priority=None),
-        call(2, category=None, priority=None),
+        call(1, category=None, priority=None, show_done=False),
+        call(2, category=None, priority=None, show_done=False),
     ]
 
 
@@ -205,9 +201,7 @@ def test_clearing_active_project_clears_notes(
     ]
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
+        active_project.id, category=None, priority=None, show_done=False
     )
 
 
@@ -236,7 +230,9 @@ def test_selecting_project_triggers_note_loading(
 
     project_repository.get.assert_called_once_with(1)
 
-    repository.list_notes.assert_called_once_with(1, category=None, priority=None)
+    repository.list_notes.assert_called_once_with(
+        1, category=None, priority=None, show_done=False
+    )
 
     changed.assert_called_once_with(notes)
 
@@ -271,8 +267,8 @@ def test_switching_projects_through_connected_controllers(
     assert session.active_project == second_project
 
     assert repository.list_notes.call_args_list == [
-        call(1, category=None, priority=None),
-        call(2, category=None, priority=None),
+        call(1, category=None, priority=None, show_done=False),
+        call(2, category=None, priority=None, show_done=False),
     ]
 
     assert changed.call_args_list == [
@@ -312,7 +308,9 @@ def test_deleting_active_project_clears_notes(
 
     project_repository.delete.assert_called_once_with(1)
 
-    repository.list_notes.assert_called_once_with(1, category=None, priority=None)
+    repository.list_notes.assert_called_once_with(
+        1, category=None, priority=None, show_done=False
+    )
 
 
 # Updating notes
@@ -336,9 +334,7 @@ def test_update_note_refreshes_notes(
     repository.update.assert_called_once_with(notes[0].id, draft)
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
+        active_project.id, category=None, priority=None, show_done=False
     )
 
     changed.assert_called_once_with([updated_note, notes[1]])
@@ -390,9 +386,7 @@ def test_set_note_done_refreshes_notes(
     repository.set_done.assert_called_once_with(notes[0].id, is_done)
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
+        active_project.id, category=None, priority=None, show_done=False
     )
 
     changed.assert_called_once_with([updated_note, notes[1]])
@@ -443,9 +437,7 @@ def test_delete_note_refreshes_notes(
     repository.delete.assert_called_once_with(notes[0].id)
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
+        active_project.id, category=None, priority=None, show_done=False
     )
 
     changed.assert_called_once_with([notes[1]])
@@ -463,9 +455,7 @@ def test_delete_last_note_clears_notes(
     repository.delete.assert_called_once_with(1)
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
+        active_project.id, category=None, priority=None, show_done=False
     )
 
     changed.assert_called_once_with([])
@@ -531,9 +521,7 @@ def test_controller_recovers_after_storage_failure(
     assert repository.update.call_count == 2
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=None,
+        active_project.id, category=None, priority=None, show_done=False
     )
 
     changed.assert_called_once_with([updated_note, notes[1]])
@@ -551,9 +539,7 @@ def test_set_category_reloads_filtered_notes(
     controller.set_category(NoteCategory.BUG)
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=NoteCategory.BUG,
-        priority=None,
+        active_project.id, category=NoteCategory.BUG, priority=None, show_done=False
     )
 
     changed.assert_called_once_with([notes[0]])
@@ -571,8 +557,8 @@ def test_clearing_category_filter_reloads_all_notes(
     controller.set_category(None)
 
     assert repository.list_notes.call_args_list == [
-        call(1, category=NoteCategory.BUG, priority=None),
-        call(1, category=None, priority=None),
+        call(1, category=NoteCategory.BUG, priority=None, show_done=False),
+        call(1, category=None, priority=None, show_done=False),
     ]
 
     assert changed.call_args_list == [
@@ -590,8 +576,8 @@ def test_category_filter_is_preserved_after_project_switch(
     controller.load_notes()
 
     assert repository.list_notes.call_args_list == [
-        call(1, category=NoteCategory.BUG, priority=None),
-        call(2, category=NoteCategory.BUG, priority=None),
+        call(1, category=NoteCategory.BUG, priority=None, show_done=False),
+        call(2, category=NoteCategory.BUG, priority=None, show_done=False),
     ]
 
 
@@ -604,8 +590,8 @@ def test_category_filter_is_preserved_after_deletion(
     controller.delete_note(1)
 
     assert repository.list_notes.call_args_list == [
-        call(1, category=NoteCategory.BUG, priority=None),
-        call(1, category=NoteCategory.BUG, priority=None),
+        call(1, category=NoteCategory.BUG, priority=None, show_done=False),
+        call(1, category=NoteCategory.BUG, priority=None, show_done=False),
     ]
 
 
@@ -624,7 +610,9 @@ def test_load_notes_emits_category_counts(
 
     controller.load_notes()
 
-    repository.get_category_counts.assert_called_once_with(active_project.id)
+    repository.get_category_counts.assert_called_once_with(
+        active_project.id, show_done=False
+    )
 
     category_counts_changed.assert_called_once_with(counts)
 
@@ -659,8 +647,8 @@ def test_category_filter_does_not_affect_counts(
     controller.set_category(NoteCategory.BUG)
 
     assert repository.get_category_counts.call_args_list == [
-        call(1),
-        call(1),
+        call(1, show_done=False),
+        call(1, show_done=False),
     ]
 
     assert category_counts_changed.call_args_list == [
@@ -689,8 +677,8 @@ def test_counts_refresh_after_switching_projects(
     controller.load_notes()
 
     assert repository.get_category_counts.call_args_list == [
-        call(1),
-        call(2),
+        call(1, show_done=False),
+        call(2, show_done=False),
     ]
 
     assert category_counts_changed.call_args_list == [
@@ -751,9 +739,7 @@ def test_set_priority_reloads_filtered_notes(
     controller.set_priority(NotePriority.HIGH)
 
     repository.list_notes.assert_called_once_with(
-        active_project.id,
-        category=None,
-        priority=NotePriority.HIGH,
+        active_project.id, category=None, priority=NotePriority.HIGH, show_done=False
     )
 
     changed.assert_called_once_with([notes[0]])
@@ -769,6 +755,7 @@ def test_category_and_priority_filters_work_together(
         active_project.id,
         category=NoteCategory.BUG,
         priority=NotePriority.HIGH,
+        show_done=False,
     )
 
 
@@ -781,6 +768,7 @@ def test_clearing_priority_preserves_category(controller, repository, active_pro
         active_project.id,
         category=NoteCategory.BUG,
         priority=None,
+        show_done=False,
     )
 
 
@@ -793,6 +781,7 @@ def test_clearing_category_preserves_priority(controller, repository, active_pro
         active_project.id,
         category=None,
         priority=NotePriority.HIGH,
+        show_done=False,
     )
 
 
@@ -809,6 +798,7 @@ def test_priority_filter_is_preserved_after_project_switch(
         2,
         category=NoteCategory.BUG,
         priority=NotePriority.HIGH,
+        show_done=False,
     )
 
 
@@ -824,6 +814,7 @@ def test_priority_filter_is_preserved_after_deletion(
         active_project.id,
         category=None,
         priority=NotePriority.HIGH,
+        show_done=False,
     )
 
 
@@ -843,7 +834,9 @@ def test_load_notes_emits_priority_counts(
 
     controller.load_notes()
 
-    repository.get_priority_counts.assert_called_once_with(active_project.id, None)
+    repository.get_priority_counts.assert_called_once_with(
+        active_project.id, category=None, show_done=False
+    )
 
     priority_counts_changed.assert_called_once_with(counts)
 
@@ -884,8 +877,8 @@ def test_priority_counts_depend_on_selected_category(
     controller.set_category(NoteCategory.BUG)
 
     assert repository.get_priority_counts.call_args_list == [
-        call(1, None),
-        call(1, NoteCategory.BUG),
+        call(1, category=None, show_done=False),
+        call(1, category=NoteCategory.BUG, show_done=False),
     ]
 
     assert priority_counts_changed.call_args_list == [
@@ -909,11 +902,198 @@ def test_priority_selection_does_not_affect_priority_counts(
     controller.set_priority(NotePriority.HIGH)
 
     assert repository.get_priority_counts.call_args_list == [
-        call(1, None),
-        call(1, None),
+        call(1, category=None, show_done=False),
+        call(1, category=None, show_done=False),
     ]
 
     assert priority_counts_changed.call_args_list == [
         call(counts),
         call(counts),
     ]
+
+
+# Completion filtering
+
+
+def test_show_done_is_disabled_by_default(controller, repository, active_project):
+    controller.load_notes()
+
+    repository.list_notes.assert_called_once_with(
+        active_project.id,
+        category=None,
+        priority=None,
+        show_done=False,
+    )
+
+
+@pytest.mark.parametrize("show_done", [True, False])
+def test_set_show_done_reloads_notes(
+    controller, repository, active_project, changed, notes, show_done
+):
+    repository.list_notes.return_value = notes
+
+    controller.set_show_done(show_done)
+
+    repository.list_notes.assert_called_once_with(
+        active_project.id,
+        category=None,
+        priority=None,
+        show_done=show_done,
+    )
+
+    changed.assert_called_once_with(notes)
+
+
+def test_show_done_preserves_category_and_priority_filters(
+    controller, repository, active_project
+):
+    controller.set_category(NoteCategory.BUG)
+    controller.set_priority(NotePriority.HIGH)
+    controller.set_show_done(True)
+
+    repository.list_notes.assert_called_with(
+        active_project.id,
+        category=NoteCategory.BUG,
+        priority=NotePriority.HIGH,
+        show_done=True,
+    )
+
+
+def test_category_and_priority_changes_preserve_show_done(
+    controller, repository, active_project
+):
+    controller.set_show_done(True)
+    controller.set_category(NoteCategory.IDEA)
+    controller.set_priority(NotePriority.LOW)
+
+    repository.list_notes.assert_called_with(
+        active_project.id,
+        category=NoteCategory.IDEA,
+        priority=NotePriority.LOW,
+        show_done=True,
+    )
+
+
+def test_show_done_is_preserved_after_project_switch(
+    controller, repository, session, active_project
+):
+    controller.set_show_done(True)
+
+    session.active_project = Project(id=2, name="Second project")
+    controller.load_notes()
+
+    repository.list_notes.assert_called_with(
+        2,
+        category=None,
+        priority=None,
+        show_done=True,
+    )
+
+
+def test_show_done_is_preserved_after_note_completion(
+    controller, repository, active_project
+):
+    repository.set_done.return_value = True
+
+    controller.set_show_done(True)
+    controller.set_note_done(1, True)
+
+    repository.list_notes.assert_called_with(
+        active_project.id,
+        category=None,
+        priority=None,
+        show_done=True,
+    )
+
+
+# Counts with completion filtering
+
+
+@pytest.mark.parametrize("show_done", [True, False])
+def test_show_done_is_passed_to_both_count_queries(
+    controller, repository, active_project, show_done
+):
+    controller.set_category(NoteCategory.BUG)
+
+    repository.reset_mock()
+
+    controller.set_show_done(show_done)
+
+    repository.get_category_counts.assert_called_once_with(
+        active_project.id,
+        show_done=show_done,
+    )
+
+    repository.get_priority_counts.assert_called_once_with(
+        active_project.id,
+        category=NoteCategory.BUG,
+        show_done=show_done,
+    )
+
+
+def test_toggling_show_done_refreshes_both_counts(
+    controller,
+    repository,
+    active_project,
+    category_counts_changed,
+    priority_counts_changed,
+):
+    incomplete_categories = {category: 0 for category in NoteCategory}
+    incomplete_categories[NoteCategory.BUG] = 1
+
+    all_categories = {category: 0 for category in NoteCategory}
+    all_categories[NoteCategory.BUG] = 2
+
+    incomplete_priorities = {priority: 0 for priority in NotePriority}
+    incomplete_priorities[NotePriority.HIGH] = 1
+
+    all_priorities = {priority: 0 for priority in NotePriority}
+    all_priorities[NotePriority.HIGH] = 2
+
+    repository.get_category_counts.side_effect = [
+        incomplete_categories,
+        all_categories,
+        incomplete_categories,
+    ]
+
+    repository.get_priority_counts.side_effect = [
+        incomplete_priorities,
+        all_priorities,
+        incomplete_priorities,
+    ]
+
+    controller.load_notes()
+    controller.set_show_done(True)
+    controller.set_show_done(False)
+
+    assert category_counts_changed.call_args_list == [
+        call(incomplete_categories),
+        call(all_categories),
+        call(incomplete_categories),
+    ]
+
+    assert priority_counts_changed.call_args_list == [
+        call(incomplete_priorities),
+        call(all_priorities),
+        call(incomplete_priorities),
+    ]
+
+
+def test_changing_show_done_without_active_project(
+    controller, repository, changed, category_counts_changed, priority_counts_changed
+):
+    controller.set_show_done(True)
+
+    repository.list_notes.assert_not_called()
+    repository.get_category_counts.assert_not_called()
+    repository.get_priority_counts.assert_not_called()
+
+    changed.assert_called_once_with([])
+
+    category_counts_changed.assert_called_once_with(
+        {category: 0 for category in NoteCategory}
+    )
+
+    priority_counts_changed.assert_called_once_with(
+        {priority: 0 for priority in NotePriority}
+    )

@@ -299,7 +299,10 @@ def test_retrieved_note_has_correct_types(
     )
     database.connection.commit()
 
-    retrieved = notes.list_notes(project.id)[0]
+    retrieved = notes.list_notes(
+        project.id,
+        show_done=True,
+    )[0]
 
     assert retrieved.category is NoteCategory.BUG
     assert retrieved.priority is NotePriority.MEDIUM
@@ -481,7 +484,7 @@ def test_update_note(
     assert notes.update(original.id, draft) is True
     assert not database.connection.in_transaction
 
-    retrieved = notes.list_notes(project.id)
+    retrieved = notes.list_notes(project.id, show_done=True)
     assert len(retrieved) == 1
 
     updated = retrieved[0]
@@ -525,7 +528,7 @@ def test_update_preserves_completion_status(
 
     assert notes.update(original.id, draft) is True
 
-    updated = notes.list_notes(project.id)[0]
+    updated = notes.list_notes(project.id, show_done=True)[0]
 
     assert updated.content == draft.content
     assert updated.is_done is True
@@ -702,7 +705,7 @@ def test_set_done_marks_note_as_completed(
     assert notes.set_done(original.id, True) is True
     assert not database.connection.in_transaction
 
-    updated = notes.list_notes(project.id)[0]
+    updated = notes.list_notes(project.id, show_done=True)[0]
 
     assert updated.is_done is True
     assert updated.id == original.id
@@ -733,7 +736,7 @@ def test_set_done_marks_note_as_incomplete(
     )[0]
 
     assert notes.set_done(original.id, True) is True
-    assert notes.list_notes(project.id)[0].is_done is True
+    assert notes.list_notes(project.id, show_done=True)[0].is_done is True
 
     assert notes.set_done(original.id, False) is True
     assert notes.list_notes(project.id) == [original]
@@ -759,10 +762,10 @@ def test_set_done_is_idempotent(
     )[0]
 
     assert notes.set_done(original.id, True) is True
-    completed = notes.list_notes(project.id)[0]
+    completed = notes.list_notes(project.id, show_done=True)[0]
 
     assert notes.set_done(original.id, True) is True
-    assert notes.list_notes(project.id) == [completed]
+    assert notes.list_notes(project.id, show_done=True) == [completed]
 
     assert notes.set_done(original.id, False) is True
     assert notes.set_done(original.id, False) is True
@@ -795,7 +798,7 @@ def test_set_done_only_changes_requested_note(
 
     assert notes.set_done(first.id, True) is True
 
-    retrieved = {note.id: note for note in notes.list_notes(project.id)}
+    retrieved = {note.id: note for note in notes.list_notes(project.id, show_done=True)}
 
     assert len(retrieved) == 2
     assert retrieved[first.id].is_done is True
@@ -850,7 +853,7 @@ def test_set_done_rolls_back_on_database_failure(
     database.connection.commit()
 
     assert notes.set_done(original.id, True) is True
-    assert notes.list_notes(project.id)[0].is_done is True
+    assert notes.list_notes(project.id, show_done=True)[0].is_done is True
 
 
 # Deletion tests
@@ -1300,7 +1303,7 @@ def test_note_counts_include_completed_notes(projects, captures, notes):
 
     assert notes.set_done(note.id, True) is True
 
-    counts = notes.get_category_counts(project.id)
+    counts = notes.get_category_counts(project.id, show_done=True)
 
     assert counts[NoteCategory.TASK] == 1
     assert sum(counts.values()) == 1
@@ -1539,8 +1542,229 @@ def test_priority_counts_include_completed_notes(notes, priority_dataset):
 
     assert notes.set_done(created[0].id, True) is True
 
-    assert notes.get_priority_counts(project.id) == {
+    assert notes.get_priority_counts(project.id, show_done=True) == {
         NotePriority.HIGH: 2,
         NotePriority.MEDIUM: 1,
         NotePriority.LOW: 1,
     }
+
+
+# Completion filtering
+
+
+@pytest.fixture
+def completion_dataset(projects, captures, notes):
+    project = projects.create("DevSnap")
+    capture = captures.create(project.id, "Multiple thoughts")
+
+    created = notes.create_many(
+        capture.id,
+        [
+            NoteDraft(
+                content="Open high priority bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            ),
+            NoteDraft(
+                content="Completed high priority bug",
+                category=NoteCategory.BUG,
+                priority=NotePriority.HIGH,
+            ),
+            NoteDraft(
+                content="Open low priority idea",
+                category=NoteCategory.IDEA,
+                priority=NotePriority.LOW,
+            ),
+            NoteDraft(
+                content="Completed medium priority task",
+                category=NoteCategory.TASK,
+                priority=NotePriority.MEDIUM,
+            ),
+        ],
+    )
+
+    notes.set_done(created[1].id, True)
+    notes.set_done(created[3].id, True)
+
+    return project, created
+
+
+def test_list_notes_excludes_completed_notes_by_default(notes, completion_dataset):
+    project, created = completion_dataset
+
+    retrieved = notes.list_notes(project.id)
+
+    assert {note.id for note in retrieved} == {
+        created[0].id,
+        created[2].id,
+    }
+
+    assert all(not note.is_done for note in retrieved)
+
+
+def test_show_done_includes_completed_and_incomplete_notes(notes, completion_dataset):
+    project, created = completion_dataset
+
+    retrieved = notes.list_notes(project.id, show_done=True)
+
+    assert {note.id for note in retrieved} == {note.id for note in created}
+
+    assert sum(note.is_done for note in retrieved) == 2
+
+
+@pytest.mark.parametrize("show_done", [True, False])
+def test_completion_filter_combines_with_category_and_priority(
+    notes, completion_dataset, show_done
+):
+    project, created = completion_dataset
+
+    retrieved = notes.list_notes(
+        project.id,
+        category=NoteCategory.BUG,
+        priority=NotePriority.HIGH,
+        show_done=show_done,
+    )
+
+    expected_ids = {created[0].id}
+
+    if show_done:
+        expected_ids.add(created[1].id)
+
+    assert {note.id for note in retrieved} == expected_ids
+
+
+def test_list_notes_when_all_notes_are_completed(notes, completion_dataset):
+    project, created = completion_dataset
+
+    for note in created:
+        notes.set_done(note.id, True)
+
+    assert notes.list_notes(project.id) == []
+
+    retrieved = notes.list_notes(project.id, show_done=True)
+
+    assert len(retrieved) == len(created)
+    assert all(note.is_done for note in retrieved)
+
+
+def test_completion_filter_reflects_completion_changes(notes, completion_dataset):
+    project, created = completion_dataset
+
+    note_id = created[0].id
+
+    assert notes.set_done(note_id, True) is True
+
+    assert note_id not in {note.id for note in notes.list_notes(project.id)}
+
+    assert notes.set_done(note_id, False) is True
+
+    assert note_id in {note.id for note in notes.list_notes(project.id)}
+
+
+# Category counts with completion filtering
+
+
+def test_category_counts_exclude_completed_notes_by_default(notes, completion_dataset):
+    project, _ = completion_dataset
+
+    assert notes.get_category_counts(project.id) == {
+        NoteCategory.BUG: 1,
+        NoteCategory.EDGE_CASE: 0,
+        NoteCategory.IDEA: 1,
+        NoteCategory.TASK: 0,
+        NoteCategory.QUESTION: 0,
+    }
+
+
+def test_category_counts_include_completed_notes_when_requested(
+    notes, completion_dataset
+):
+    project, _ = completion_dataset
+
+    assert notes.get_category_counts(project.id, show_done=True) == {
+        NoteCategory.BUG: 2,
+        NoteCategory.EDGE_CASE: 0,
+        NoteCategory.IDEA: 1,
+        NoteCategory.TASK: 1,
+        NoteCategory.QUESTION: 0,
+    }
+
+
+def test_category_counts_reflect_completion_changes(notes, completion_dataset):
+    project, created = completion_dataset
+
+    assert notes.set_done(created[0].id, True) is True
+
+    counts = notes.get_category_counts(project.id)
+
+    assert counts[NoteCategory.BUG] == 0
+
+    assert notes.set_done(created[0].id, False) is True
+
+    counts = notes.get_category_counts(project.id)
+
+    assert counts[NoteCategory.BUG] == 1
+
+
+# Priority counts with completion filtering
+
+
+def test_priority_counts_exclude_completed_notes_by_default(notes, completion_dataset):
+    project, _ = completion_dataset
+
+    assert notes.get_priority_counts(project.id) == {
+        NotePriority.HIGH: 1,
+        NotePriority.MEDIUM: 0,
+        NotePriority.LOW: 1,
+    }
+
+
+def test_priority_counts_include_completed_notes_when_requested(
+    notes, completion_dataset
+):
+    project, _ = completion_dataset
+
+    assert notes.get_priority_counts(project.id, show_done=True) == {
+        NotePriority.HIGH: 2,
+        NotePriority.MEDIUM: 1,
+        NotePriority.LOW: 1,
+    }
+
+
+@pytest.mark.parametrize(
+    ("show_done", "expected_count"),
+    [
+        (False, 1),
+        (True, 2),
+    ],
+)
+def test_priority_counts_combine_category_and_completion_filters(
+    notes, completion_dataset, show_done, expected_count
+):
+    project, _ = completion_dataset
+
+    assert notes.get_priority_counts(
+        project.id,
+        category=NoteCategory.BUG,
+        show_done=show_done,
+    ) == {
+        NotePriority.HIGH: expected_count,
+        NotePriority.MEDIUM: 0,
+        NotePriority.LOW: 0,
+    }
+
+
+def test_priority_counts_reflect_completion_changes(notes, completion_dataset):
+    project, created = completion_dataset
+
+    assert notes.set_done(created[0].id, True) is True
+
+    counts = notes.get_priority_counts(project.id)
+
+    assert counts[NotePriority.HIGH] == 0
+
+    assert notes.set_done(created[0].id, False) is True
+
+    counts = notes.get_priority_counts(project.id)
+
+    assert counts[NotePriority.HIGH] == 1
