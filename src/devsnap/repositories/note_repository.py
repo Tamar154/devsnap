@@ -134,6 +134,29 @@ class NoteRepository:
 
         return cursor.rowcount > 0
 
+    def get_note_counts(self, project_id: int) -> dict[NoteCategory, int]:
+        cursor = self._connection.execute(
+            """
+            SELECT notes.category, COUNT(*) AS count
+            FROM notes
+            JOIN captures ON notes.capture_id = captures.id
+            WHERE captures.project_id = ?
+            GROUP BY notes.category
+            """,
+            (project_id,),
+        )
+
+        # Initialize with zero counts, because query above
+        # doesn't return categories that have zero notes
+        category_counts: dict[NoteCategory, int] = {
+            category: 0 for category in NoteCategory
+        }
+
+        for row in cursor.fetchall():
+            category_counts[NoteCategory(row["category"])] = row["count"]
+
+        return category_counts
+
     def _insert_note(self, capture_id: int, note: NoteDraft) -> Note:
 
         self._validate_draft(note)

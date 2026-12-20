@@ -12,6 +12,7 @@ class NoteController(QObject):
     """
 
     notes_changed = Signal(object)
+    note_counts_changed = Signal(object)
     error_occurred = Signal(str)
 
     def __init__(self, repository: NoteRepository, session: SessionState) -> None:
@@ -27,10 +28,13 @@ class NoteController(QObject):
 
         if project_id is None:
             notes = []
+            counts = {category: 0 for category in NoteCategory}
         else:
             notes = self._repository.list_notes(project_id, self._category)
+            counts = self._repository.get_note_counts(project_id)
 
         self.notes_changed.emit(notes)
+        self.note_counts_changed.emit(counts)
 
     @Slot(object)
     def set_category(self, category: NoteCategory | None) -> None:

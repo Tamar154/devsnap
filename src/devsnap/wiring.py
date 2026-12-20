@@ -90,6 +90,7 @@ def connect_note_flow(controller: NoteController, window: MainWindow) -> None:
 
     # UI feedback
     controller.notes_changed.connect(window.show_notes)
+    controller.note_counts_changed.connect(window.show_note_counts)
     controller.error_occurred.connect(window.show_note_error)
 
 

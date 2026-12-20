@@ -115,6 +115,16 @@ class MainWindow(QWidget):
             self._notes_list.addItem(item)
             self._notes_list.setItemWidget(item, row)
 
+    @Slot(object)
+    def show_note_counts(self, counts: dict[NoteCategory, int]) -> None:
+        self._category_buttons[None].setText(f"All ({sum(counts.values())})")
+
+        for category in NoteCategory:
+            label = category.value.replace("_", " ").title()
+            count = counts[category]
+
+            self._category_buttons[category].setText(f"{label} ({count})")
+
     def _create_note_widget(self, note: Note) -> QWidget:
         widget = QWidget()
 
@@ -275,7 +285,7 @@ class MainWindow(QWidget):
                 "All" if category is None else category.value.replace("_", " ").title()
             )
 
-            button = QPushButton(label)
+            button = QPushButton(f"{label} (0)")
             button.setCheckable(True)
             button.setChecked(category is None)
 
