@@ -1,4 +1,4 @@
-from PySide6.QtCore import QTimer, Signal, Slot, Qt
+from PySide6.QtCore import Signal, Slot, Qt
 from PySide6.QtGui import QCloseEvent, QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QComboBox,
@@ -70,13 +70,8 @@ class MainWindow(QWidget):
         self._status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._filter_bar = FilterBar()
-
-        # Reset scrolling before forwarding a filter request to the controller.
-        self._filter_bar.category_changed.connect(self._reset_notes_scroll)
         self._filter_bar.category_changed.connect(self.category_changed.emit)
-        self._filter_bar.priority_changed.connect(self._reset_notes_scroll)
         self._filter_bar.priority_changed.connect(self.priority_changed.emit)
-        self._filter_bar.show_done_changed.connect(self._reset_notes_scroll)
         self._filter_bar.show_done_changed.connect(self.show_done_changed.emit)
 
         self._notes_list = QScrollArea()
@@ -93,11 +88,6 @@ class MainWindow(QWidget):
         self._notes_layout.setSpacing(12)
         self._notes_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self._notes_list.setWidget(self._notes_body)
-
-        self._scroll_position = 0
-        self._scroll_restore_timer = QTimer(self)
-        self._scroll_restore_timer.setSingleShot(True)
-        self._scroll_restore_timer.timeout.connect(self._restore_notes_scroll)
 
         self._transcript_box = QPlainTextEdit(
             readOnly=True,
@@ -237,11 +227,6 @@ class MainWindow(QWidget):
 
     @Slot(object)
     def show_active_project(self, project: Project | None) -> None:
-        previous_id = self._active_project.id if self._active_project else None
-        current_id = project.id if project else None
-        if previous_id != current_id:
-            self._reset_notes_scroll()
-
         self._active_project = project
         self._active_project_label.setText(
             project.name if project is not None else "No project selected"
@@ -258,8 +243,7 @@ class MainWindow(QWidget):
     @Slot(object)
     def show_notes(self, notes: list[Note]) -> None:
         self._displayed_notes = list(notes)
-        if not self._scroll_restore_timer.isActive():
-            self._scroll_position = self._notes_list.verticalScrollBar().value()
+        scroll_position = self._notes_list.verticalScrollBar().value()
 
         while self._notes_layout.count():
             item = self._notes_layout.takeAt(0)
@@ -286,19 +270,7 @@ class MainWindow(QWidget):
                 self._notes_layout.addWidget(card)
             self._notes_layout.addStretch(1)
 
-        # Update the layout, then restore scrolling on the next event-loop turn.
-        self._notes_layout.activate()
-        self._scroll_restore_timer.start(0)
-
-    @Slot()
-    def _reset_notes_scroll(self) -> None:
-        self._scroll_restore_timer.stop()
-        self._scroll_position = 0
-        self._notes_list.verticalScrollBar().setValue(0)
-
-    @Slot()
-    def _restore_notes_scroll(self) -> None:
-        self._notes_list.verticalScrollBar().setValue(self._scroll_position)
+        self._notes_list.verticalScrollBar().setValue(scroll_position)
 
     def _empty_view(self) -> QWidget:
         widget = QWidget()

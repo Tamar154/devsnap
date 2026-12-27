@@ -1,8 +1,10 @@
 """Presentation of one persisted note; actions emit requests instead of saving."""
 
 from math import ceil
+from PySide6.QtCore import QSizeF
 from PySide6.QtGui import QTextOption
-from PySide6.QtCore import QSize, QSizeF, Qt, Signal
+from PySide6.QtWidgets import QTextEdit
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -11,7 +13,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QToolButton,
     QVBoxLayout,
-    QTextEdit,
 )
 
 from devsnap.entities import Note
