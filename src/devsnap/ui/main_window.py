@@ -413,6 +413,11 @@ class MainWindow(QWidget):
 
     @Slot()
     def _reset_notes_scroll(self) -> None:
+        focused = self.focusWidget()
+
+        if focused is not None and self._notes_body.isAncestorOf(focused):
+            focused.clearFocus()
+
         self._notes_list.verticalScrollBar().setValue(0)
 
     def closeEvent(self, event: QCloseEvent) -> None:
