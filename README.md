@@ -153,4 +153,4 @@ DevSnap is currently under active development.
 - [x] Filtering by category and priority
 - [x] Category and priority counts
 - [x] Showing and hiding completed notes
-- [ ] UI improvements
+- [x] UI improvements
