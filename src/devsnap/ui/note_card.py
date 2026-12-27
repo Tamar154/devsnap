@@ -1,5 +1,9 @@
 """Presentation of one persisted note; actions emit requests instead of saving."""
 
+from math import ceil
+from PySide6.QtCore import QSizeF
+from PySide6.QtGui import QTextOption
+from PySide6.QtWidgets import QTextEdit
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
@@ -14,6 +18,38 @@ from PySide6.QtWidgets import (
 from devsnap.entities import Note
 from devsnap.ui.filter_bar import category_name
 from devsnap.ui.icons import NoteCheckBox, category_icon
+
+
+class NoteContent(QTextEdit):
+    """Read-only note text that grows to fit its wrapped content."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+
+        self.setObjectName("noteContent")
+        self.setReadOnly(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        self.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+
+        self.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Fixed,
+        )
+
+        self.document().setDocumentMargin(0)
+
+        self.document().documentLayout().documentSizeChanged.connect(self._fit_height)
+
+        self.setPlainText(text)
+        self._fit_height(self.document().size())
+
+    def _fit_height(self, size: QSizeF) -> None:
+        self.setFixedHeight(max(1, ceil(size.height())))
 
 
 class NoteCard(QFrame):
@@ -44,11 +80,7 @@ class NoteCard(QFrame):
         icon.setFixedSize(22, 22)
         icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        content = QLabel(note.content)
-        content.setObjectName("noteContent")
-        content.setTextFormat(Qt.TextFormat.PlainText)
-        content.setWordWrap(True)
-        content.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        content = NoteContent(note.content)
         content.setProperty("done", note.is_done)
 
         metadata = QHBoxLayout()

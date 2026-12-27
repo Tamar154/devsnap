@@ -2,7 +2,6 @@
 
 from devsnap.entities import NoteCategory, NotePriority
 
-
 # Exact RGB values from the supplied palette.
 CATEGORY_COLORS = {
     NoteCategory.BUG: "#7061FF",
@@ -111,8 +110,18 @@ QMenu::item { padding: 7px 24px 7px 12px; border-radius: 4px; }
 QMenu::item:selected { background: #2c3947; }
 QFrame#noteCard { background: #191b24; border: 1px solid #2b2d38; border-radius: 13px; }
 QFrame#noteCard[done="true"] { background: #161820; border-color: #272934; }
-QLabel#noteContent { font-size: 12pt; color: #eeedf5; }
-QLabel#noteContent[done="true"] { color: #8e9aab; text-decoration: line-through; }
+QTextEdit#noteContent {
+    font-size: 12pt;
+    color: #eeedf5;
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+
+QTextEdit#noteContent[done="true"] {
+    color: #8e9aab;
+    text-decoration: line-through;
+}
 QLabel#noteBadge { font-size: 9pt; font-weight: 600; border-radius: 8px; padding: 4px 8px; }
 QLabel#noteBadge[kind="category"] { background: transparent; padding-left: 0; }
 QToolButton#noteMenu {
@@ -156,11 +165,11 @@ QToolTip { background: #292b38; color: #e6e9ef; border: 1px solid #454857; paddi
 for category, color in CATEGORY_COLORS.items():
     STYLESHEET += (
         f'QLabel#noteBadge[kind="category"][tone="{category.value}"] '
-        f'{{ color: {color}; background: transparent; }}\n'
+        f"{{ color: {color}; background: transparent; }}\n"
     )
 
 for priority, color in PRIORITY_COLORS.items():
     STYLESHEET += (
         f'QLabel#noteBadge[tone="{priority.value}"] '
-        f'{{ color: {color}; background: {PRIORITY_BACKGROUNDS[priority]}; }}\n'
+        f"{{ color: {color}; background: {PRIORITY_BACKGROUNDS[priority]}; }}\n"
     )
