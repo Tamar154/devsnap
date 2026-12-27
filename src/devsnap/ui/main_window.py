@@ -47,6 +47,9 @@ class MainWindow(QWidget):
         self._active_project: Project | None = None
         self._displayed_notes: list[Note] = []
 
+        self._cards_by_id: dict[int, NoteCard] = {}
+        self._empty_container: QWidget | None = None
+
         self.setObjectName("devsnapWindow")
         self.setStyleSheet(STYLESHEET)
         self.setWindowTitle("DevSnap")
@@ -70,8 +73,11 @@ class MainWindow(QWidget):
         self._status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._filter_bar = FilterBar()
+        self._filter_bar.category_changed.connect(self._reset_notes_scroll)
         self._filter_bar.category_changed.connect(self.category_changed.emit)
+        self._filter_bar.priority_changed.connect(self._reset_notes_scroll)
         self._filter_bar.priority_changed.connect(self.priority_changed.emit)
+        self._filter_bar.show_done_changed.connect(self._reset_notes_scroll)
         self._filter_bar.show_done_changed.connect(self.show_done_changed.emit)
 
         self._notes_list = QScrollArea()
@@ -227,6 +233,12 @@ class MainWindow(QWidget):
 
     @Slot(object)
     def show_active_project(self, project: Project | None) -> None:
+        previous_id = self._active_project.id if self._active_project else None
+        current_id = project.id if project else None
+
+        if previous_id != current_id:
+            self._reset_notes_scroll()
+
         self._active_project = project
         self._active_project_label.setText(
             project.name if project is not None else "No project selected"
@@ -243,34 +255,65 @@ class MainWindow(QWidget):
     @Slot(object)
     def show_notes(self, notes: list[Note]) -> None:
         self._displayed_notes = list(notes)
-        scroll_position = self._notes_list.verticalScrollBar().value()
-
-        while self._notes_layout.count():
-            item = self._notes_layout.takeAt(0)
-
-            if item is None:
-                break
-
-            widget = item.widget()
-
-            if widget is not None:
-                widget.hide()
-                widget.deleteLater()
 
         if not notes:
+            # Clear all cards and show empty view
+            for card in self._cards_by_id.values():
+                self._notes_layout.removeWidget(card)
+                card.hide()
+                card.deleteLater()
+            self._cards_by_id.clear()
+            self._clear_layout_items()
+
             self._notes_layout.addStretch(1)
-            self._notes_layout.addWidget(self._empty_view())
+            self._empty_container = self._empty_view()
+            self._notes_layout.addWidget(self._empty_container)
             self._notes_layout.addStretch(1)
-        else:
-            for note in notes:
+            return
+
+        # Remove empty view & trailing stretches if transitioning from empty -> non-empty
+        if self._empty_container is not None:
+            self._clear_layout_items()
+            self._empty_container = None
+        elif self._notes_layout.count() > 0:
+            # Remove only the trailing stretch item before re-adding at the end
+            last_item = self._notes_layout.takeAt(self._notes_layout.count() - 1)
+            del last_item
+
+        incoming_ids = {note.id for note in notes}
+
+        # 1. Remove cards for deleted or filtered-out notes
+        for note_id in list(self._cards_by_id.keys()):
+            if note_id not in incoming_ids:
+                card = self._cards_by_id.pop(note_id)
+                self._notes_layout.removeWidget(card)
+                card.hide()
+                card.deleteLater()
+
+        # 2. Update existing cards in place or insert new ones in order
+        for index, note in enumerate(notes):
+            card = self._cards_by_id.get(note.id)
+            if card is not None:
+                card.update_note(note)
+                if self._notes_layout.indexOf(card) != index:
+                    self._notes_layout.removeWidget(card)
+                    self._notes_layout.insertWidget(index, card)
+            else:
                 card = NoteCard(note)
                 card.completion_requested.connect(self.note_completion_requested.emit)
                 card.edit_requested.connect(self._edit_note)
                 card.deletion_requested.connect(self._delete_note)
-                self._notes_layout.addWidget(card)
-            self._notes_layout.addStretch(1)
+                self._cards_by_id[note.id] = card
+                self._notes_layout.insertWidget(index, card)
 
-        self._notes_list.verticalScrollBar().setValue(scroll_position)
+        self._notes_layout.addStretch(1)
+
+    def _clear_layout_items(self) -> None:
+        while self._notes_layout.count():
+            item = self._notes_layout.takeAt(0)
+            if item is not None and (widget := item.widget()) is not None:
+                widget.hide()
+                widget.deleteLater()
 
     def _empty_view(self) -> QWidget:
         widget = QWidget()
@@ -367,6 +410,10 @@ class MainWindow(QWidget):
             and self._capture_state is AppState.READY
         ):
             self.note_deletion_requested.emit(note.id)
+
+    @Slot()
+    def _reset_notes_scroll(self) -> None:
+        self._notes_list.verticalScrollBar().setValue(0)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._capture_state is not AppState.READY:
