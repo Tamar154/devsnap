@@ -1,104 +1,206 @@
 # DevSnap
 
-DevSnap is a desktop application for capturing programming thoughts without interrupting the coding workflow.
+**Capture the thought. Stay in the flow.**
 
-Developers frequently encounter bugs, edge cases, improvement ideas, and questions while writing code. DevSnap allows them to capture these thoughts using a global keyboard shortcut and automatically transform spoken thoughts into structured, project-specific notes.
+DevSnap is an AI-powered desktop application that transforms
+spoken development thoughts into structured, project-specific notes
+without interrupting the coding workflow.
+
+![DevSnap application](docs/images/devsnap-dashboard.png)
+
+## Motivation
+
+While writing code, developers constantly encounter bugs, edge cases,
+questions, and potential improvements.
+
+Stopping to document each thought can interrupt concentration, while
+postponing documentation often means forgetting important details.
+
+I built DevSnap to solve this problem by making note-taking as simple
+as holding a keyboard shortcut and speaking.
 
 ## Features
 
 - Global hold-to-record keyboard shortcut.
-- Local speech-to-text transcription.
-- Project creation, selection, renaming, and deletion.
-- Display project-specific notes.
-- Edit note content, category, and priority.
-- Mark notes as completed or incomplete.
-- Delete individual notes.
-- Persistent transcript history for each project.
-- AI-powered structured note extraction.
-- Automatic note categorization and prioritization.
-- Local SQLite storage.
-- Background transcription and extraction for a responsive interface.
-- Error handling that preserves saved transcripts when note extraction fails.
+- Local speech-to-text transcription using faster-whisper.
+- AI-powered extraction of atomic, categorized notes.
+- Automatic priority assignment.
+- Project-based note organization.
+- Note editing, deletion, and completion tracking.
+- Category and priority filtering with dynamic counts.
+- Persistent SQLite storage.
+- Background processing to keep the interface responsive.
+- Preservation of original transcripts independently of extracted notes.
 
 ## How It Works
 
 1. Select or create a project.
-2. Hold **Left Ctrl + Left Alt + Space** to record a thought.
-3. Release any of the shortcut keys to stop recording.
-4. DevSnap transcribes the audio locally.
-5. The transcript is saved as a capture associated with the selected project.
-6. Groq processes the transcript and extracts structured notes.
-7. The extracted notes are saved to the local database.
+2. Hold **Left Ctrl + Left Alt + Space** and speak.
+3. Release the shortcut to stop recording.
+4. DevSnap transcribes the recording locally.
+5. The transcript is saved to the database.
+6. Groq converts the transcript into structured notes.
+7. The notes appear in the selected project.
 
-Each capture can produce zero, one, or multiple notes.
+### Example
 
-### Note Categories
+**Spoken input:**
 
-| Category  | Description                                    |
-| --------- | ---------------------------------------------- |
-| Bug       | Incorrect or unexpected behavior               |
-| Edge Case | A scenario requiring special handling          |
-| Idea      | A potential improvement or feature             |
-| Task      | An actionable development item                 |
-| Question  | An unresolved question requiring investigation |
+> The login endpoint accepts expired tokens.  
+> We need to add tests for token validation.  
+> Maybe we could introduce rate limiting in the future.
 
-Notes are assigned a priority of **Low**, **Medium**, or **High**.
+**Extracted notes (illustrative):**
 
-## Technology Stack
+| Note                                 | Category | Priority |
+| ------------------------------------ | -------- | -------- |
+| Reject expired authentication tokens | Bug      | High     |
+| Add tests for token validation       | Task     | Medium   |
+| Consider introducing rate limiting   | Idea     | Low      |
 
-| Technology     | Purpose                               |
-| -------------- | ------------------------------------- |
-| Python         | Application logic                     |
-| PySide6        | Desktop GUI and background processing |
-| faster-whisper | Local speech-to-text transcription    |
-| Groq           | LLM-powered note extraction           |
-| Pydantic       | Structured response validation        |
-| SQLite         | Local data persistence                |
-| sounddevice    | Audio recording                       |
-| pynput         | Global keyboard shortcut handling     |
-| pytest         | Automated testing                     |
-| uv             | Dependency and environment management |
+A single recording can produce zero, one, or multiple notes.
 
 ## Architecture
 
-DevSnap separates application logic, background processing, persistence, and the user interface.
+DevSnap follows a layered, event-driven architecture that separates
+presentation, application workflows, background processing,
+domain entities, and persistence.
 
-- **Controllers:** Coordinate application workflows and state transitions.
-- **Workers:** Perform transcription and note extraction in background threads.
-- **Repositories:** Manage database operations.
-- **Entities:** Represent projects, captures, and notes.
-- **UI:** Displays application state, project information, and capture history.
-- **Wiring:** Connects components through Qt signals and slots.
-
-### Processing Pipeline
-
-```text
-Audio Recording
-      |
-      v
-Local Transcription
-      |
-      v
-Save Capture
-      |
-      v
-Structured Note Extraction
-      |
-      v
-Save Notes
+```mermaid
+flowchart TD
+    Input[Global Hotkey] --> PC[Processing Controller]
+    PC --> Audio[Audio Recorder]
+    PC --> TW[Transcription Worker]
+    TW --> PC
+    PC --> CR[Capture Repository]
+    PC --> EW[Extraction Worker]
+    EW --> PC
+    PC --> NR[Note Repository]
+    PC --> NC[Note Controller]
+    NC --> NR
+    NC --> UI[User Interface]
+    CR --> DB[(SQLite)]
+    NR --> DB
 ```
 
-Transcription and note extraction run in dedicated background threads, while controllers and database operations remain on the main thread.
-
-### Data Model
+### Project Structure
 
 ```text
-Project
-  └── Capture (0..N)
-        └── Note (0..N)
+src/devsnap/
+├── audio/           # Microphone recording
+├── controllers/     # Application workflows and state management
+├── extraction/      # Structured AI note extraction
+├── input/           # Global keyboard shortcut handling
+├── repositories/    # Database access
+├── storage/         # Database initialization and schema
+├── transcription/   # Local speech-to-text processing
+├── ui/              # PySide6 interface and presentation components
+├── app.py           # Application initialization
+├── entities.py      # Domain models
+├── session_state.py # Active project state
+└── wiring.py        # Signal and slot connections
+
+tests/               # Automated tests
 ```
 
-Original transcripts are stored separately from extracted notes, preserving the source material even when extraction fails.
+## Engineering Decisions
+
+### Responsive Background Processing
+
+Transcription and AI extraction execute in dedicated background
+threads using Qt's worker-object pattern.
+
+Qt signals and slots coordinate communication between workers,
+controllers, and the user interface, while database operations
+remain on the main thread.
+
+### Structured AI Output
+
+Note extraction uses Groq with JSON Schema structured outputs.
+Pydantic validates the returned data before it is converted into
+domain objects and persisted.
+
+### Data Integrity
+
+Notes extracted from a single recording are saved within one
+database transaction. If an insertion fails, the transaction
+is rolled back to prevent partially saved note collections.
+
+Original transcripts are stored separately from extracted notes,
+allowing the source material to survive extraction failures.
+
+### Separation of Responsibilities
+
+Controllers coordinate workflows, repositories encapsulate database
+access, and UI components emit requests rather than directly
+modifying application data.
+
+Dependencies are supplied explicitly during application
+initialization, making components independently testable.
+
+## Data Model
+
+```mermaid
+erDiagram
+    PROJECT ||--o{ CAPTURE : contains
+    CAPTURE ||--o{ NOTE : produces
+
+    PROJECT {
+        int id PK
+        string name
+    }
+
+    CAPTURE {
+        int id PK
+        int project_id FK
+        string transcript
+        datetime created_at
+    }
+
+    NOTE {
+        int id PK
+        int capture_id FK
+        string content
+        string category
+        string priority
+        bool is_done
+        datetime created_at
+    }
+```
+
+## Technology Stack
+
+| Technology     | Purpose                       |
+| -------------- | ----------------------------- |
+| Python 3.13    | Application development       |
+| PySide6        | Desktop UI and multithreading |
+| faster-whisper | Local speech-to-text          |
+| Groq           | Structured AI note extraction |
+| Pydantic       | Data validation               |
+| SQLite         | Relational persistence        |
+| sounddevice    | Audio recording               |
+| pynput         | Global keyboard input         |
+| pytest         | Automated testing             |
+| uv             | Dependency management         |
+
+## Testing
+
+The automated test suite covers:
+
+- Repository operations and database integrity.
+- Transaction rollback.
+- Controller behavior and application state transitions.
+- Project management.
+- Note management and filtering.
+- Structured extraction response validation.
+- Background worker behavior.
+- Integration between application components.
+
+Run the tests with:
+
+```bash
+uv run pytest
+```
 
 ## Getting Started
 
@@ -106,12 +208,13 @@ Original transcripts are stored separately from extracted notes, preserving the 
 
 - Python 3.13 or later
 - uv
-- A Groq API key
-- A microphone
+- Groq API key
+- Microphone
+
+The application is developed and tested on Windows.  
+Speech transcription currently supports English.
 
 ### Installation
-
-Clone the repository and install its dependencies:
 
 ```bash
 git clone https://github.com/Tamar154/devsnap.git
@@ -127,30 +230,29 @@ Create a `.env` file in the project root:
 GROQ_API_KEY=your_api_key_here
 ```
 
-The `.env` file is excluded from version control.
-
-### Run the Application
+### Run
 
 ```bash
 uv run devsnap
 ```
 
+The Whisper model is loaded on the first transcription and may
+require an initial model download.
+
 ## Privacy
 
-Audio transcription runs locally. Transcripts are sent to Groq for structured note extraction.
+Audio transcription takes place locally. Only the resulting
+transcript is sent to Groq for structured note extraction.
 
-Projects, transcripts, and extracted notes are stored locally in a SQLite database.
+Projects, transcripts, and extracted notes are stored locally
+in a SQLite database.
 
-## Development Status
+## Roadmap
 
-DevSnap is currently under active development.
-
-### Planned
-
-- [x] Display extracted notes in the UI
-- [x] Note management
-- [x] Note completion tracking
-- [x] Filtering by category and priority
-- [x] Category and priority counts
-- [x] Showing and hiding completed notes
-- [x] UI improvements
+- [x] Voice capture and local transcription
+- [x] AI-powered note extraction
+- [x] Project and note management
+- [x] Note filtering and completion tracking
+- [x] Desktop UI redesign
+- [ ] Improved processing failure recovery
+- [ ] Windows application packaging and distribution
