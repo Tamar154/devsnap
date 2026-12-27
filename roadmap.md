@@ -231,3 +231,43 @@ Added controller tests using an isolated in-memory SQLite database. The tests co
 ### Next stage
 
 Connect the active project to the capture workflow and introduce local note persistence. Project management currently operates independently of recording and transcription.
+
+## Step 9: Project-linked capture storage
+
+Connected the selected project to the recording and transcription workflow. Recording requires an active project; the project sidebar is disabled during processing to prevent switching projects mid-capture. Successful transcriptions are saved to the local SQLite `captures` table through `CaptureRepository`, which associates each transcript with its project and creation time. Project deletion cascades to its saved captures (and, after notes were introduced, their notes). The UI reports storage failures and leaves an unsaved transcript visible so the user can copy it rather than silently losing it.
+
+Implementation: [src/devsnap/repositories/capture_repository.py](src/devsnap/repositories/capture_repository.py), [src/devsnap/controllers/processing_controller.py](src/devsnap/controllers/processing_controller.py), and [src/devsnap/storage/database.py](src/devsnap/storage/database.py).
+
+## Step 10: Architecture consolidation and capture history
+
+Reorganized the application into dedicated audio, input, transcription, controller, repository, storage, and UI modules. Introduced shared `SessionState` for the active project and explicit signal wiring in `wiring.py`. Capture history was added to the application during this stage; later UI iterations shifted the main view toward extracted notes and a **last transcript** panel, so a browsable capture-history screen is not part of the current interface.
+
+Implementation: [src/devsnap/session_state.py](src/devsnap/session_state.py), [src/devsnap/wiring.py](src/devsnap/wiring.py), and [src/devsnap/repositories/capture_repository.py](src/devsnap/repositories/capture_repository.py).
+
+## Step 11: Note persistence and Groq extraction integration
+
+Implemented the next end-to-end flow: microphone recording → local transcription → locally persisted capture → Groq extraction → locally persisted notes. `NoteExtractor` sends **transcript text**, not audio, to Groq's `openai/gpt-oss-20b` using strict JSON Schema output, validates the response with Pydantic, and maps it to `NoteDraft` entities. Dedicated Qt workers handle transcription and extraction without blocking the UI; `ProcessingController` coordinates the workflow and reports errors.
+
+The local model supports five note categories (`bug`, `edge_case`, `idea`, `task`, `question`) and three priorities (`low`, `medium`, `high`). Notes link to their source capture, with completion state and creation timestamps. Batch insertion uses a single transaction so a failed insertion cannot leave a partially saved set of notes. A recording may yield zero, one, or multiple notes.
+
+The earlier plan to keep the original transcript on extraction failure is **partially implemented**: transcripts are persisted before the cloud request, and errors are shown. However, there is not yet a persisted extraction status, a retry queue, or a user-facing action to reprocess failed captures.
+
+Implementation: [src/devsnap/extraction/note_extractor.py](src/devsnap/extraction/note_extractor.py), [src/devsnap/controllers/processing_controller.py](src/devsnap/controllers/processing_controller.py), [src/devsnap/repositories/note_repository.py](src/devsnap/repositories/note_repository.py), and [src/devsnap/storage/database.py](src/devsnap/storage/database.py).
+
+## Step 12: Note display and management
+
+Added `NoteController` and a project-specific note display. Users can edit note text, category, and priority; mark notes done or active again; and delete notes with confirmation. Controller signals refresh the displayed notes after successful operations, while repository methods handle local persistence and report errors. The capture/workflow controller was renamed `ProcessingController` to reflect its responsibilities beyond recording.
+
+Implementation: [src/devsnap/controllers/note_controller.py](src/devsnap/controllers/note_controller.py), [src/devsnap/ui/main_window.py](src/devsnap/ui/main_window.py), and [src/devsnap/repositories/note_repository.py](src/devsnap/repositories/note_repository.py).
+
+## Step 13: Filtering, counts, and automated tests
+
+Implemented category and priority filters and a **Show done** toggle. By default, completed notes are hidden; enabling the toggle includes them in the note list and counts. Category counts reflect the selected project's completion visibility; priority counts also respond to the selected category. Filters and note management are exercised by repository, controller, worker, and flow-integration tests. Shared test fixtures were consolidated in a later refactor.
+
+Implementation: [src/devsnap/ui/filter_bar.py](src/devsnap/ui/filter_bar.py), [src/devsnap/controllers/note_controller.py](src/devsnap/controllers/note_controller.py), and [tests/](tests/).
+
+## Step 14: Desktop interface redesign and usability fixes
+
+Redesigned the PySide6 desktop view around the project sidebar, processing status, hotkey reminder, filter bar, note cards, and latest-transcript panel. Introduced application theming, branding, and category/priority iconography. Follow-up fixes improved long-note wrapping and vertical layout, reset scroll position on filter/project changes, and avoided unnecessarily discarding existing note cards on refresh.
+
+Implementation: [src/devsnap/ui/main_window.py](src/devsnap/ui/main_window.py), [src/devsnap/ui/note_card.py](src/devsnap/ui/note_card.py), [src/devsnap/ui/theme.py](src/devsnap/ui/theme.py), and [src/devsnap/ui/filter_bar.py](src/devsnap/ui/filter_bar.py).
